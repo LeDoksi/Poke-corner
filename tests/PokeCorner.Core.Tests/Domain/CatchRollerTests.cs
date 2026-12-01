@@ -42,16 +42,15 @@ public class CatchRollerTests
     }
 
     [Fact]
-    public void RollCatch_Duplicate_ShinyChanceIsHigherThanNewCatch()
+    public void RollCatch_Duplicate_DoesNotReceiveHiddenShinyBonus()
     {
         var chains = new[] { CommonUnowned };
         var owned = new[] { Owned(CommonUnowned.ChainId) };
 
         var newCatchShinyCount = CountShiny(chains, owned: Array.Empty<PokemonIndividual>(), trials: 20_000, seed: 3);
-        var duplicateShinyCount = CountShiny(chains, owned, trials: 20_000, seed: 4);
+        var duplicateShinyCount = CountShiny(chains, owned, trials: 20_000, seed: 3);
 
-        Assert.True(duplicateShinyCount > newCatchShinyCount,
-            $"Expected duplicate shiny rate ({duplicateShinyCount}) > new-catch shiny rate ({newCatchShinyCount})");
+        Assert.Equal(newCatchShinyCount, duplicateShinyCount);
     }
 
     [Fact]
@@ -84,44 +83,6 @@ public class CatchRollerTests
 
         Assert.True(boostedShinyCount > baselineShinyCount,
             $"Expected boosted shiny rate ({boostedShinyCount}) > baseline shiny rate ({baselineShinyCount})");
-    }
-
-    [Fact]
-    public void TryRollCatchFromTier_OnlyPicksFromMatchingTier()
-    {
-        var legendary = CommonUnowned with { ChainId = 99, CaptureRate = 3 }; // RarityTier.Legendary
-        var chains = new[] { CommonUnowned, legendary }; // CommonUnowned is CaptureRate 255 -> RarityTier.Common
-        var roller = new CatchRoller(new Random(Seed: 20));
-
-        for (var i = 0; i < 100; i++)
-        {
-            Assert.True(roller.TryRollCatchFromTier(chains, RarityTier.Legendary, Array.Empty<PokemonIndividual>(), () => 1.0, out var result));
-            Assert.Equal(legendary.ChainId, result.ChainId);
-        }
-    }
-
-    /// The lucky charm must survive a hatch that can't happen (no species of that rarity in the
-    /// catalog yet) — so the multiplier source is only consulted once a roll is certain.
-    [Fact]
-    public void TryRollCatchFromTier_EmptyTier_ReturnsFalseAndDoesNotConsumeCharm()
-    {
-        var consumed = false;
-        var roller = new CatchRoller(new Random(Seed: 21));
-
-        var rolled = roller.TryRollCatchFromTier(new[] { CommonUnowned }, RarityTier.Legendary, Array.Empty<PokemonIndividual>(),
-            () => { consumed = true; return 4.0; }, out _);
-
-        Assert.False(rolled);
-        Assert.False(consumed);
-    }
-
-    [Fact]
-    public void TryRollCatchFromTier_UsesTheConsumedMultiplier()
-    {
-        var roller = new CatchRoller(new Random(Seed: 22));
-
-        Assert.True(roller.TryRollCatchFromTier(new[] { CommonUnowned }, RarityTier.Common, Array.Empty<PokemonIndividual>(), () => 1e9, out var result));
-        Assert.True(result.IsShiny);
     }
 
     [Fact]

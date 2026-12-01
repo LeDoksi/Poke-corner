@@ -1,6 +1,5 @@
 using System.Windows.Controls;
 using PokeCorner.App.Autostart;
-using PokeCorner.Core.Domain;
 
 namespace PokeCorner.App.Popup;
 
@@ -20,14 +19,42 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     /// them; a null callback just makes the button inert, which is the right behaviour for
     /// a view rendered outside a running app.
     private readonly Action? _onResetSaveData;
+    private readonly Action? _onRecoverSaveData;
     private bool _isLoadingInitialState = true;
+    private bool _pending;
+    private bool _suspended;
+    private int _generation;
+    private readonly Func<bool> _getAutostart;
+    private readonly Action<bool> _setAutostart;
+    private readonly Action? _showOnboarding;
+    private readonly Func<string, string, string, Task<bool>> _confirm;
+    private TaskCompletionSource<bool>? _localConfirmation;
 
-    public SettingsView(SettingsViewModel viewModel, Action onPetSizeChanged, Action? onResetSaveData = null)
+    public SettingsView(SettingsViewModel viewModel, Action onPetSizeChanged, Action? onResetSaveData = null, Action? onRecoverSaveData = null,
+        Func<string, string, string, Task<bool>>? confirmAsync = null, Action? showOnboarding = null,
+        Func<bool>? getAutostart = null, Action<bool>? setAutostart = null)
     {
         InitializeComponent();
         _viewModel = viewModel;
         _onPetSizeChanged = onPetSizeChanged;
         _onResetSaveData = onResetSaveData;
+        _onRecoverSaveData = onRecoverSaveData;
+        _getAutostart = getAutostart ?? AutostartRegistry.IsEnabled;
+        _setAutostart = setAutostart ?? (enabled =>
+        {
+            if (enabled) AutostartRegistry.Enable(Environment.ProcessPath!);
+            else AutostartRegistry.Disable();
+        });
+        _showOnboarding = showOnboarding;
+        _confirm = confirmAsync ?? ConfirmLocally;
+        LocalConfirmationHost.Completed += CompleteLocalConfirmation;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape || _localConfirmation is null) return;
+            CompleteLocalConfirmation(false); e.Handled = true;
+        };
+        Loaded += (_, _) => _suspended = false;
+        Unloaded += (_, _) => { _suspended = true; _generation++; CompleteLocalConfirmation(false); };
         LoadFromSettings();
         _isLoadingInitialState = false;
     }
@@ -35,48 +62,16 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     private void LoadFromSettings()
     {
         var settings = _viewModel.Settings;
-        CareModeCombo.SelectedIndex = settings.CareMode == CareMode.Hardcore ? 1 : 0;
         FullscreenHideCheck.IsChecked = settings.AutoHideInFullscreen;
-        AutostartCheck.IsChecked = AutostartRegistry.IsEnabled();
+        AutostartCheck.IsChecked = _getAutostart();
         PetSizeSlider.Value = settings.PetSizePixels;
         PetSizeValueText.Text = $"{settings.PetSizePixels} px";
         CrySoundVolumeSlider.Value = settings.CrySoundVolume;
         CrySoundVolumeValueText.Text = $"{settings.CrySoundVolume}%";
+        EffectsSoundVolumeSlider.Value = settings.EffectsSoundVolume;
+        EffectsSoundVolumeValueText.Text = $"{settings.EffectsSoundVolume}%";
         ShowProgressPanelCheck.IsChecked = settings.ShowProgressPanel;
-        SuperHardcoreCheck.IsChecked = settings.SuperHardcoreEnabled;
-        SyncSuperHardcoreEnabled();
     }
-
-    private void CareModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        // Deliberately outside the _isLoadingInitialState guard below: this only touches the
-        // control's own enabled state, never the stored settings, and it has to run on the
-        // initial load too (LoadFromSettings sets SelectedIndex before that flag is cleared).
-        SyncSuperHardcoreEnabled();
-
-        if (_isLoadingInitialState) return;
-        var isHardcore = CareModeCombo.SelectedIndex == 1;
-        _viewModel.Settings.CareMode = isHardcore ? CareMode.Hardcore : CareMode.Chill;
-
-        // Leaving Hardcore clears Супер Хардкор outright. The previous behaviour kept the box
-        // ticked-but-greyed on the theory that it preserved the player's earlier choice — live
-        // testing showed it just reads as broken: a checked checkbox describing a permadeath
-        // rule that is not in force. The stored flag is written directly as well as through
-        // the checkbox: assigning IsChecked only raises SuperHardcoreCheck_Changed when the
-        // value actually changes, so an already-unchecked box would leave a stale true behind.
-        if (!isHardcore)
-        {
-            SuperHardcoreCheck.IsChecked = false;
-            _viewModel.Settings.SuperHardcoreEnabled = false;
-        }
-    }
-
-    /// Супер Хардкор only has any effect in Hardcore (see App.CheckHardcoreNeglect, which
-    /// returns early for Chill), so the checkbox is greyed out otherwise — and, since the
-    /// selection handler above also unchecks it on the way out of Hardcore, greyed out is
-    /// only ever the state of an already-unchecked box.
-    private void SyncSuperHardcoreEnabled() =>
-        SuperHardcoreCheck.IsEnabled = CareModeCombo.SelectedIndex == 1;
 
     private void FullscreenHideCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
     {
@@ -87,13 +82,13 @@ public partial class SettingsView : System.Windows.Controls.UserControl
     private void AutostartCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
     {
         if (_isLoadingInitialState) return;
-        if (AutostartCheck.IsChecked == true)
+        try { _setAutostart(AutostartCheck.IsChecked == true); FeedbackText.Text = "Настройка запуска сохранена."; }
+        catch (Exception error)
         {
-            AutostartRegistry.Enable(Environment.ProcessPath!);
-        }
-        else
-        {
-            AutostartRegistry.Disable();
+            _isLoadingInitialState = true;
+            try { AutostartCheck.IsChecked = _getAutostart(); }
+            finally { _isLoadingInitialState = false; }
+            FeedbackText.Text = "Не удалось изменить запуск: " + error.Message;
         }
     }
 
@@ -116,45 +111,58 @@ public partial class SettingsView : System.Windows.Controls.UserControl
         CrySoundVolumeValueText.Text = $"{_viewModel.Settings.CrySoundVolume}%";
     }
 
+    private void EffectsSoundVolumeSlider_ValueChanged(object sender, System.Windows.RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isLoadingInitialState) return;
+        _viewModel.SetEffectsSoundVolume((int)e.NewValue);
+        EffectsSoundVolumeValueText.Text = $"{_viewModel.Settings.EffectsSoundVolume}%";
+    }
+
     private void ShowProgressPanelCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
     {
         if (_isLoadingInitialState) return;
         _viewModel.Settings.ShowProgressPanel = ShowProgressPanelCheck.IsChecked == true;
     }
 
-    private void SuperHardcoreCheck_Changed(object sender, System.Windows.RoutedEventArgs e)
-    {
-        if (_isLoadingInitialState) return;
-        _viewModel.Settings.SuperHardcoreEnabled = SuperHardcoreCheck.IsChecked == true;
-    }
-
     private void ShowOnboardingButton_Click(object sender, System.Windows.RoutedEventArgs e)
     {
-        new PokeCorner.App.Onboarding.OnboardingWindow().Show();
+        if (_pending) return;
+        if (_showOnboarding is not null) _showOnboarding();
+        else new PokeCorner.App.Onboarding.OnboardingWindow().Show();
     }
 
-    /// Two confirmations, not one: this throws away everything the player has, and the
-    /// short-circuiting && means backing out of either one leaves the save file untouched.
-    /// The second prompt is worded to make the finality explicit rather than just repeating
-    /// the first, so it can't be dismissed as a duplicate click-through.
-    private void ResetDataButton_Click(object sender, System.Windows.RoutedEventArgs e)
+    private void RecoverDataButton_Click(object sender, System.Windows.RoutedEventArgs e) => _onRecoverSaveData?.Invoke();
+
+    private Task<bool> ConfirmLocally(string title, string body, string caption)
     {
-        if (_onResetSaveData is null) return;
+        _localConfirmation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        LocalConfirmationHost.Present(title, body, caption, destructive: true);
+        return _localConfirmation.Task;
+    }
 
-        var owner = System.Windows.Window.GetWindow(this);
+    private void CompleteLocalConfirmation(bool result)
+    {
+        var pending = _localConfirmation; _localConfirmation = null;
+        LocalConfirmationHost.Visibility = System.Windows.Visibility.Collapsed;
+        pending?.TrySetResult(result);
+    }
 
-        var confirmedOnce = ConfirmDialog.Ask(
-            "Очистить сохранённые данные?",
-            "Удалить всю коллекцию и прогресс? Это нельзя отменить.",
-            "Удалить", owner);
-        if (!confirmedOnce) return;
+    private async void ResetDataButton_Click(object sender, System.Windows.RoutedEventArgs e) => await ResetAsync();
 
-        var confirmedTwice = ConfirmDialog.Ask(
-            "Последнее предупреждение",
-            "Точно? Все покемоны и прогресс будут потеряны навсегда. Приложение перезапустится и начнёт с выбора стартового покемона.",
-            "Да, удалить всё", owner);
-        if (!confirmedTwice) return;
-
-        _onResetSaveData();
+    private async Task ResetAsync()
+    {
+        if (_pending || _suspended || _onResetSaveData is null) return;
+        _pending = true;
+        var generation = _generation;
+        try
+        {
+            if (!await _confirm("Начать заново?", "Текущая коллекция и прогресс будут заменены. Данные останутся в истории сохранений.", "Продолжить")
+                || _suspended || generation != _generation) return;
+            if (!await _confirm("Последнее предупреждение", "Новая игра начнётся с выбора стартового покемона. Приложение перезапустится.", "Начать новую игру")
+                || _suspended || generation != _generation) return;
+            _onResetSaveData();
+        }
+        catch (Exception error) { if (!_suspended) FeedbackText.Text = error.Message; }
+        finally { _pending = false; }
     }
 }

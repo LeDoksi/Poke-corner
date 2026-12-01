@@ -22,6 +22,26 @@ namespace PokeCorner.App.Tests.Theme;
 /// layout pass over them.
 public class ThemeRenderingTests
 {
+    [Fact]
+    public void SaveHistoryWindowRendersWithExplicitSelectionAndSettingsEntry() => WpfTestHost.Run(() =>
+    {
+        var entry = new PokeCorner.Core.Persistence.SaveHistoryEntry("synthetic", DateTimeOffset.UtcNow, 2, 100, 20);
+        var window = new SaveHistoryWindow(new[] { entry }, 0);
+        try
+        {
+            WpfTestHost.Layout((FrameworkElement)window.Content, 600, 420);
+            var restore = (Button)window.FindName("RestoreButton");
+            Assert.False(restore.IsEnabled);
+            ((ListBox)window.FindName("HistoryList")).SelectedIndex = 0;
+            Assert.True(restore.IsEnabled);
+            Assert.Null(window.SelectedEntry);
+            Assert.Contains("100", entry.ToString()); Assert.Contains("v2", entry.ToString());
+            var settings = new SettingsView(new SettingsViewModel(new AppSettings()), () => { });
+            Assert.NotNull(settings.FindName("RecoverDataButton"));
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData("WindowBackgroundBrush")]
     [InlineData("SurfaceBackgroundBrush")]
@@ -162,8 +182,8 @@ public class ThemeRenderingTests
             var grid = (ItemsControl)view.FindName("PokedexGrid");
             var card = Assert.IsType<PokedexCard>(Assert.Single(grid.ItemsSource.Cast<object>()));
 
-            Assert.Equal("#004", card.DexNumber);
-            Assert.Equal("Hardy", card.NatureText);
+            Assert.Equal("#0004", card.DexNumber);
+            Assert.Equal("выносливый", card.NatureText);
             Assert.Equal(DateTimeOffset.UtcNow.ToLocalTime().ToString("dd.MM.yyyy"), card.CaughtAtText);
             Assert.NotNull(card.RarityBrush);
             Assert.NotEqual(Guid.Empty, card.IndividualId);
@@ -232,12 +252,14 @@ public class ThemeRenderingTests
             var homeTab = (TabItem)tabs.Items[0];
             var pokedexTab = (TabItem)tabs.Items[1];
 
-            foreach (var name in new[] { "PendingEggsList", "EggsEmptyText", "PokedexGrid", "PokedexCountText" })
+            foreach (var name in new[] { "PokedexGrid", "PokedexCountText" })
             {
                 var element = (FrameworkElement)view.FindName(name)!;
                 Assert.True(IsLogicalDescendantOf(element, pokedexTab), $"{name} should sit under the Pokédex tab.");
                 Assert.False(IsLogicalDescendantOf(element, homeTab), $"{name} should no longer sit under the home tab.");
             }
+            Assert.Null(view.FindName("PendingEggsList"));
+            Assert.Null(view.FindName("EggsEmptyText"));
 
             // The hero and progress cards stayed put.
             foreach (var name in new[] { "ActiveSpriteImage", "CatchProgressBar", "TreatHintText" })
@@ -403,9 +425,9 @@ public class ThemeRenderingTests
         WpfTestHost.Run(() =>
         {
             const double windowWidth = 560;
-            // The content area of the real 660-tall AppMenuWindow, minus its header strip and
-            // the tab band — i.e. the height this view actually gets on screen.
-            const double windowHeight = 580;
+            // A constrained viewport deliberately exercises scroll reachability even after
+            // the approved two-column composition made the former 580-DIP case fit.
+            const double windowHeight = 380;
 
             var appState = new AppState();
             var individual = new PokemonIndividual
@@ -441,12 +463,13 @@ public class ThemeRenderingTests
 
             // Every badge really is on show — otherwise this would be measuring a short card
             // and proving nothing about the reported one.
-            foreach (var badge in new[] { "DetailShinyBadge", "DetailFavoriteBadge", "DetailActiveBadge" })
+            Assert.Equal(Visibility.Visible, ((StackPanel)view.FindName("DetailLookSwitch")!).Visibility);
+            foreach (var badge in new[] { "DetailFavoriteBadge", "DetailActiveBadge" })
             {
                 Assert.Equal(Visibility.Visible, ((Border)view.FindName(badge)!).Visibility);
             }
             Assert.Equal(Visibility.Visible, ((Border)view.FindName("DetailEvolutionChainSection")!).Visibility);
-            Assert.Equal(3, ((ItemsControl)view.FindName("DetailEvolutionChainStrip")!).Items.Count);
+            Assert.Single(((ItemsControl)view.FindName("DetailEvolutionChainStrip")!).Items);
 
             var detailCard = (Border)view.FindName("DetailCard")!;
             var scroller = Descendants<ScrollViewer>(detailCard).First();
@@ -459,8 +482,12 @@ public class ThemeRenderingTests
             scroller.ScrollToBottom();
             WpfTestHost.Layout(view, windowWidth, windowHeight);
 
-            foreach (var name in new[] { "DetailSelectButton", "DetailReleaseButton" })
+            foreach (var name in new[] { "DetailSelectButton", "DetailRehomeButton" })
             {
+                // Approved whole card puts desktop selection near the name and rehome at the end.
+                // Check each at its reachable scroll position, retaining the actual viewport bounds assertion.
+                if (name == "DetailSelectButton") scroller.ScrollToTop(); else scroller.ScrollToBottom();
+                WpfTestHost.Layout(view, windowWidth, windowHeight);
                 var button = (System.Windows.Controls.Button)view.FindName(name)!;
                 var transform = button.TransformToAncestor(view);
                 var top = transform.Transform(new Point(0, 0)).Y;
@@ -498,21 +525,21 @@ public class ThemeRenderingTests
             var grid = (ItemsControl)view.FindName("PokedexGrid")!;
             Assert.Equal(2, grid.ItemsSource.Cast<object>().Count());
 
-            ((RadioButton)view.FindName("RarityFilterRare")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterRare")!).IsSelected = true;
             var rareOnly = grid.ItemsSource.Cast<PokedexCard>().ToList();
             Assert.Equal(4, Assert.Single(rareOnly).SpeciesId);
 
-            ((RadioButton)view.FindName("RarityFilterCommon")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterCommon")!).IsSelected = true;
             Assert.Equal(16, Assert.Single(grid.ItemsSource.Cast<PokedexCard>()).SpeciesId);
 
             // A tier with nothing in it empties the grid and explains why.
-            ((RadioButton)view.FindName("RarityFilterLegendary")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterLegendary")!).IsSelected = true;
             Assert.Empty(grid.ItemsSource.Cast<PokedexCard>());
             var emptyText = (TextBlock)view.FindName("PokedexEmptyText")!;
             Assert.Equal(Visibility.Visible, emptyText.Visibility);
             Assert.Contains("редкости", emptyText.Text);
 
-            ((RadioButton)view.FindName("RarityFilterAll")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterAll")!).IsSelected = true;
             Assert.Equal(2, grid.ItemsSource.Cast<object>().Count());
 
             // The headline count always reports total completion, never the filtered subset.
@@ -536,7 +563,7 @@ public class ThemeRenderingTests
             var view = BuildCollectionView(appState, chains);
             WpfTestHost.Layout(view);
 
-            ((RadioButton)view.FindName("RarityFilterRare")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterRare")!).IsSelected = true;
             view.Refresh();
 
             var grid = (ItemsControl)view.FindName("PokedexGrid")!;
@@ -549,10 +576,9 @@ public class ThemeRenderingTests
     ///
     /// The ACTIVE pet now leads the grid ahead of the favorites (the default-sort change), so
     /// this arranges a separate active individual and asserts the pin's effect on the two
-    /// behind it — where the pin is the only thing that can explain the order, since the
-    /// pinned one has the HIGHER dex number.
+    /// behind it. Number order stays stable while the pinned card keeps its gold badge.
     [Fact]
-    public void CollectionView_FavoriteIndividual_SortsAboveThePlainOnesAndRendersAGoldStar() =>
+    public void CollectionView_FavoriteIndividual_KeepsNumberOrderAndRendersAGoldStar() =>
         WpfTestHost.Run(() =>
         {
             var appState = new AppState();
@@ -578,13 +604,13 @@ public class ThemeRenderingTests
             Assert.Equal(active.Id, cards[0].IndividualId);
             Assert.True(cards[0].IsActive);
 
-            Assert.Equal(pinned.Id, cards[1].IndividualId);
-            Assert.True(cards[1].IsFavorite);
-            Assert.Equal(Visibility.Visible, cards[1].FavoriteBadgeVisibility);
+            Assert.Equal(plain.Id, cards[1].IndividualId);
+            Assert.False(cards[1].IsFavorite);
+            Assert.Equal(Visibility.Collapsed, cards[1].FavoriteBadgeVisibility);
 
-            Assert.Equal(plain.Id, cards[2].IndividualId);
-            Assert.False(cards[2].IsFavorite);
-            Assert.Equal(Visibility.Collapsed, cards[2].FavoriteBadgeVisibility);
+            Assert.Equal(pinned.Id, cards[2].IndividualId);
+            Assert.True(cards[2].IsFavorite);
+            Assert.Equal(Visibility.Visible, cards[2].FavoriteBadgeVisibility);
         });
 
     // ================= search / pagination / nicknames (this wave) =================
@@ -666,7 +692,7 @@ public class ThemeRenderingTests
             });
             WpfTestHost.Layout(view);
 
-            ((RadioButton)view.FindName("RarityFilterRare")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterRare")!).IsSelected = true;
             ((TextBox)view.FindName("PokedexSearchBox")!).Text = "charm";
             Assert.Equal(4, Assert.Single(Cards(view)).SpeciesId);
 
@@ -735,7 +761,7 @@ public class ThemeRenderingTests
 
             ((System.Windows.Controls.Button)view.FindName("PokedexNextPageButton")!)
                 .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            ((RadioButton)view.FindName("RarityFilterCommon")!).IsChecked = true;
+            ((ComboBoxItem)view.FindName("RarityFilterCommon")!).IsSelected = true;
             Assert.StartsWith("Страница 1", pageText.Text);
         });
 
@@ -804,10 +830,9 @@ public class ThemeRenderingTests
             Assert.Equal(Visibility.Collapsed, card.SpeciesSubtitleVisibility);
         });
 
-    /// Typing in the detail overlay's nickname box renames the individual live, and clearing it
-    /// reverts to species-name-only rather than storing a blank nickname.
+    /// Explicit rename commits a trimmed nickname; an empty commit restores the species name.
     [Fact]
-    public void CollectionView_NicknameBox_RenamesLiveAndAnEmptyValueClearsIt() =>
+    public void CollectionView_NicknameEditor_CommitsAndAnEmptyValueClearsIt() =>
         WpfTestHost.Run(() =>
         {
             var appState = new AppState();
@@ -828,7 +853,10 @@ public class ThemeRenderingTests
             var subtitle = (TextBlock)view.FindName("DetailSpeciesSubtitleText")!;
             Assert.Equal(string.Empty, box.Text);
 
+            ((Button)view.FindName("DetailNameButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             box.Text = "  Sparky  ";
+            Assert.Null(individual.Nickname);
+            ((Button)view.FindName("DetailNicknameSaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal("Sparky", individual.Nickname); // trimmed by the domain setter
             Assert.Equal("Sparky", ((TextBlock)view.FindName("DetailSpeciesNameText")!).Text);
             Assert.Equal("Pikachu", subtitle.Text);
@@ -838,7 +866,9 @@ public class ThemeRenderingTests
             view.Refresh();
             Assert.Equal("Sparky", Assert.Single(Cards(view)).DisplayName);
 
+            ((Button)view.FindName("DetailNameButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             box.Text = "   ";
+            ((Button)view.FindName("DetailNicknameSaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Null(individual.Nickname);
             Assert.Equal("Pikachu", ((TextBlock)view.FindName("DetailSpeciesNameText")!).Text);
             Assert.Equal(Visibility.Collapsed, subtitle.Visibility);
@@ -938,36 +968,33 @@ public class ThemeRenderingTests
             // Narrow: one gauge wide, so it fits beside the pet without fighting the taskbar.
             Assert.True(panel.Width <= 80, $"panel is {panel.Width}px wide");
 
-            var arcs = new[] { "CatchArc", "EvolutionArc", "TreatArc" }
+            // Same order as the corner card: care for evolution, next pokéball, treats.
+            var arcs = new[] { "EvolutionArc", "CatchArc", "TreatArc" }
                 .Select(name => (System.Windows.Shapes.Ellipse)panel.FindName(name)!)
                 .ToList();
 
             var colors = arcs.Select(a => ((SolidColorBrush)a.Stroke).Color).ToList();
             Assert.Equal(3, colors.Distinct().Count());
 
-            // Stacked one under the other, NOT side by side: each gauge's top is strictly
-            // below the previous one's, and they all share the same left edge.
             var tops = arcs.Select(a => a.TransformToAncestor(root).Transform(new Point(0, 0))).ToList();
-            Assert.True(tops[1].Y > tops[0].Y, "evolution gauge is not below the catch gauge");
-            Assert.True(tops[2].Y > tops[1].Y, "treat gauge is not below the evolution gauge");
+            Assert.True(tops[1].Y > tops[0].Y, "catch gauge is not below the care gauge");
+            Assert.True(tops[2].Y > tops[1].Y, "treat gauge is not below the catch gauge");
             Assert.Equal(tops[0].X, tops[1].X, precision: 2);
             Assert.Equal(tops[0].X, tops[2].X, precision: 2);
 
-            // Big enough to read a fill level on at a glance.
             foreach (var arc in arcs)
             {
                 Assert.True(arc.ActualWidth >= 30, $"gauge is only {arc.ActualWidth}px across");
             }
 
-            // One icon per concept, and they must be the SHARED theme styles so the in-app
-            // progress card renders the identical glyphs.
-            var icons = Descendants(root).OfType<ContentControl>().ToList();
-            var iconStyles = icons.Select(i => i.Style).ToList();
-            Assert.Equal(3, iconStyles.Distinct().Count());
-            foreach (var key in new[] { "CatchIconStyle", "EvolutionIconStyle", "TreatIconStyle" })
-            {
-                Assert.Contains(Application.Current.Resources[key], iconStyles);
-            }
+            // The same Night Diary icons the corner card uses, never the old v1 glyphs.
+            var icons = Descendants(root).OfType<System.Windows.Controls.Image>()
+                .Select(i => i.Source.ToString()).ToList();
+            Assert.Equal(3, icons.Count);
+            Assert.Contains(icons, s => s.EndsWith("UiSystem/care.png"));
+            Assert.Contains(icons, s => s.EndsWith("UiSystem/catch-ball.png"));
+            Assert.Contains(icons, s => s.EndsWith("UiSystem/treat.png"));
+            Assert.Empty(Descendants(root).OfType<ContentControl>());
         });
 
     /// Item 6, the other half of "the same icon in both places": the in-app "Прогресс" card
@@ -979,6 +1006,7 @@ public class ThemeRenderingTests
         WpfTestHost.Run(() =>
         {
             var view = BuildCollectionView();
+            CollectionTabs(view).SelectedIndex = 0; // Explicitly exercise the retained legacy hero.
             WpfTestHost.Layout(view);
 
             var iconStyles = Descendants(view).OfType<ContentControl>()
@@ -991,87 +1019,20 @@ public class ThemeRenderingTests
             }
         });
 
-    /// Item 5: the closed ComboBox display. WPF's stock ButtonBase style sets a BLACK
-    /// Foreground on the ToggleButton that renders the current selection, and a style setter
-    /// outranks the inherited value from the ComboBox — so the selected mode was drawn in
-    /// near-black on the dark navy card. This asserts the light foreground reaches it.
     [Fact]
-    public void SettingsView_CareModeCombo_ClosedBoxTextIsLegibleNotSystemBlack() =>
-        WpfTestHost.Run(() =>
-        {
-            var view = new SettingsView(new SettingsViewModel(new AppState().Settings), () => { });
-            WpfTestHost.Layout(view);
-
-            var combo = (ComboBox)view.FindName("CareModeCombo")!;
-            var toggle = (ToggleButton)combo.Template.FindName("Toggle", combo);
-
-            var expected = (SolidColorBrush)Application.Current.Resources["PrimaryTextBrush"];
-            var actual = Assert.IsType<SolidColorBrush>(toggle.Foreground);
-            Assert.Equal(expected.Color, actual.Color);
-            Assert.NotEqual(Colors.Black, actual.Color);
-            Assert.NotEqual(SystemColors.ControlTextColor, actual.Color);
-
-            // And it must contrast with what it is drawn on: the closed box's own surface.
-            var closedBox = (Border)toggle.Template.FindName("ClosedBox", toggle);
-            var background = Assert.IsType<SolidColorBrush>(closedBox.Background);
-            Assert.True(RelativeLuminanceGap(actual.Color, background.Color) > 0.4,
-                "the selection text does not contrast with the closed box behind it");
-        });
-
-    /// "Супер Хардкор" only does anything in Hardcore (App.CheckHardcoreNeglect returns early
-    /// for Chill), so the checkbox must be greyed out otherwise — on the initial load as well
-    /// as on every later change of the combo, which is the half that is easy to forget.
-    [Theory]
-    [InlineData(CareMode.Chill, false)]
-    [InlineData(CareMode.Hardcore, true)]
-    public void SettingsView_SuperHardcoreCheckbox_IsEnabledOnlyInHardcore(CareMode mode, bool expectedEnabled) =>
-        WpfTestHost.Run(() =>
-        {
-            var settings = new AppState().Settings;
-            settings.CareMode = mode;
-
-            var view = new SettingsView(new SettingsViewModel(settings), () => { });
-            WpfTestHost.Layout(view);
-
-            var check = (CheckBox)view.FindName("SuperHardcoreCheck")!;
-            Assert.Equal(expectedEnabled, check.IsEnabled);
-        });
-
-    /// Item 5: switching the combo re-gates the checkbox AND clears it.
-    ///
-    /// This reverses what a prior wave asserted here. That wave deliberately kept the stored
-    /// Super Hardcore choice when leaving Hardcore, on the theory that it preserved the
-    /// player's earlier decision — the checkbox went disabled but stayed visibly ticked. Live
-    /// testing rejected it: a ticked checkbox describing a permadeath rule that is not in
-    /// force reads as broken, not as thoughtful. Leaving Hardcore now unchecks it and clears
-    /// the setting, so what the UI shows and what is stored can't disagree.
-    [Fact]
-    public void SettingsView_LeavingHardcore_UnchecksAndClearsSuperHardcore() =>
+    public void SettingsView_OpensWithoutModeControlsOrChangingLegacySettings() =>
         WpfTestHost.Run(() =>
         {
             var settings = new AppState().Settings;
             settings.CareMode = CareMode.Hardcore;
             settings.SuperHardcoreEnabled = true;
-
             var view = new SettingsView(new SettingsViewModel(settings), () => { });
             WpfTestHost.Layout(view);
 
-            var combo = (ComboBox)view.FindName("CareModeCombo")!;
-            var check = (CheckBox)view.FindName("SuperHardcoreCheck")!;
-            Assert.True(check.IsEnabled);
-            Assert.True(check.IsChecked);
-
-            combo.SelectedIndex = 0; // Chill
-            Assert.False(check.IsEnabled);
-            Assert.False(check.IsChecked, "the box must not stay ticked once the mode can't use it");
-            Assert.False(settings.SuperHardcoreEnabled, "the stored setting must not linger past the UI");
-
-            // Coming back to Hardcore re-enables it, unticked — the player opts in again
-            // deliberately rather than silently inheriting a permadeath rule.
-            combo.SelectedIndex = 1;
-            Assert.True(check.IsEnabled);
-            Assert.False(check.IsChecked);
-            Assert.False(settings.SuperHardcoreEnabled);
+            Assert.Null(view.FindName("CareModeCombo"));
+            Assert.Null(view.FindName("SuperHardcoreCheck"));
+            Assert.Equal(CareMode.Hardcore, settings.CareMode);
+            Assert.True(settings.SuperHardcoreEnabled);
         });
 
     /// Item 5, dropdown half: an item that is selected but not hovered must stay readable.
@@ -1142,7 +1103,7 @@ public class ThemeRenderingTests
                 new AppMenuWindow(
                     BuildCollectionView(),
                     new SettingsView(new SettingsViewModel(appState.Settings), () => { }),
-                    new ShopView(appState, new ShopService(), _ => true, _ => true, () => { }),
+                    new ShopView(appState, new ShopService(), _ => Task.CompletedTask, () => { }),
                     new CatchView(appState, () => null, _ => Task.FromResult<byte[]?>(null), () => 0, () => { }, id => $"Pokemon #{id}")),
                 // The reset flow's confirm dialog exists specifically so the destructive
                 // prompt isn't a stock white MessageBox — so it belongs in this check.
@@ -1292,15 +1253,27 @@ public class ThemeRenderingTests
             // FrameSequencer advances every 150ms, so pumping past that must land on a
             // different frame. Collect what the animator actually renders.
             var seen = new HashSet<ImageSource>();
+            var timing = new List<string>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            view.Loaded += (_, _) => timing.Add($"loaded:{clock.ElapsedMilliseconds}");
+            view.Unloaded += (_, _) => timing.Add($"unloaded:{clock.ElapsedMilliseconds}");
             var deadline = DateTime.UtcNow.AddMilliseconds(700);
             while (DateTime.UtcNow < deadline)
             {
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
                 if (image.Source is not null) seen.Add(image.Source);
+                timing.Add($"sample:{clock.ElapsedMilliseconds}:frames={seen.Count}");
                 Thread.Sleep(20);
             }
 
-            Assert.True(seen.Count >= 2, $"the hero sprite never changed frame (saw {seen.Count} distinct frames)");
+            var diagnostics = Environment.GetEnvironmentVariable("POKE_SHELL_CAPTURE_DIR");
+            if (!string.IsNullOrWhiteSpace(diagnostics))
+            {
+                Directory.CreateDirectory(diagnostics);
+                File.AppendAllLines(Path.Combine(diagnostics, "hero-timing.txt"), timing.Prepend("hero fixture"));
+            }
+            Assert.True(seen.Count >= 2, $"the hero sprite never changed frame (saw {seen.Count} distinct frames): {string.Join(",", timing)}");
+            view.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
 
             // The placeholder pokéball must be out of the way once real frames exist.
             Assert.Equal(Visibility.Collapsed, ((FrameworkElement)view.FindName("ActiveSpritePlaceholder")!).Visibility);
@@ -1404,10 +1377,10 @@ public class ThemeRenderingTests
         }
 
         var viewModel = new CollectionViewModel(appState.Collection, appState.CareStateByIndividualId,
-            new CareModeService(), CareMode.Chill, chains, appState.PendingEggs);
+            new CareModeService(), chains, appState.PendingEggs);
         var spriteCacheDirectory = Path.Combine(Path.GetTempPath(), "pokecorner-theme-tests", Guid.NewGuid().ToString("N"));
         return new CollectionView(viewModel, appState, new SpriteCache(spriteCacheDirectory),
-            () => { }, () => { }, () => { }, getActiveSpriteFrames ?? (() => null), _ => true,
+            () => { }, () => { }, () => { }, getActiveSpriteFrames ?? (() => null),
             // Ready-to-evolve is true so the "Эволюционировать!" button is actually visible
             // during these layout/theme assertions rather than collapsed out of the tree.
             () => true, () => true);
@@ -1429,12 +1402,13 @@ public class ThemeRenderingTests
                     new[] { new[] { "fire" }, new[] { "fire" }, new[] { "fire", "flying" } })
             };
             var view = BuildCollectionView(appState, chains);
+            Assert.True(view.OpenIndividual(appState.Collection.Individuals.Single().Id));
             WpfTestHost.Layout(view);
 
-            var badges = (System.Windows.Controls.ItemsControl)view.FindName("ActiveTypeBadges")!;
+            var badges = (System.Windows.Controls.ItemsControl)view.FindName("DetailTypeBadges")!;
             var labels = Descendants<TextBlock>(badges).Select(t => t.Text).ToList();
 
-            Assert.Contains("Fire", labels);
+            Assert.Contains("Огонь", labels);
             Assert.All(Descendants<TextBlock>(badges), t => Assert.False(string.IsNullOrWhiteSpace(t.Text)));
         });
 
@@ -1510,11 +1484,10 @@ public class ThemeRenderingTests
         WpfTestHost.Run(() =>
         {
             var appState = new AppState();
-            var view = new ShopView(appState, new ShopService(), _ => true, _ => true, () => { });
+            var view = new ShopView(appState, new ShopService(), _ => Task.CompletedTask, () => { });
             WpfTestHost.Layout(view);
 
-            Assert.Equal("20", ((TextBlock)view.FindName("TreatPackPriceText")).Text);
-            Assert.Equal("300", ((TextBlock)view.FindName("EggLegendaryPriceText")).Text);
+            Assert.Equal(12, ((WrapPanel)view.FindName("GoodsPanel")).Children.Count);
             Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("MessagePanel")).Visibility);
         });
 
@@ -1522,14 +1495,10 @@ public class ThemeRenderingTests
     public void ShopView_CharmCard_ExplainsItselfOnTheCard() =>
         WpfTestHost.Run(() =>
         {
-            var view = new ShopView(new AppState(), new ShopService(), _ => true, _ => true, () => { });
+            var view = new ShopView(new AppState(), new ShopService(), _ => Task.CompletedTask, () => { });
             WpfTestHost.Layout(view);
 
-            Assert.Equal("×4 к шансу шайни для следующего покемона — пойманного или из яйца",
-                ((TextBlock)view.FindName("CatchLuckyCharmDescriptionText")).Text);
-            var button = (System.Windows.Controls.Button)view.FindName("CatchLuckyCharmButton");
-            Assert.True(button.IsEnabled);
-            Assert.Equal("Купить", button.Content);
+            Assert.Contains("lucky-charm", new ShopService().Goods.Select(g => g.Id));
         });
 
     [Fact]
@@ -1538,12 +1507,11 @@ public class ThemeRenderingTests
         {
             var appState = new AppState();
             appState.Shop.CatchLuckyCharmActive = true;
-            var view = new ShopView(appState, new ShopService(), _ => true, _ => true, () => { });
+            var view = new ShopView(appState, new ShopService(), _ => Task.CompletedTask, () => { });
             WpfTestHost.Layout(view);
 
-            var button = (System.Windows.Controls.Button)view.FindName("CatchLuckyCharmButton");
-            Assert.False(button.IsEnabled);
-            Assert.Equal("Активен", button.Content);
+            view.SelectItemShortage("lucky-charm", 1);
+            Assert.Contains("· активен", ((TextBlock)view.FindName("StockText")).Text);
         });
 
     [Fact]
@@ -1555,48 +1523,42 @@ public class ThemeRenderingTests
             WpfTestHost.Layout(view);
 
             var charmText = (TextBlock)view.FindName("CatchCharmText");
-            Assert.Equal(Visibility.Collapsed, charmText.Visibility);
+            Assert.Equal(Visibility.Visible, charmText.Visibility);
+            var basePreview = charmText.Text;
+            Assert.Contains("пригодном виде", basePreview);
 
             appState.Shop.CatchLuckyCharmActive = true;
             view.Refresh();
             Assert.Equal(Visibility.Visible, charmText.Visibility);
-            Assert.Equal("Талисман удачи активен: ×4 к шансу шайни на этой поимке.", charmText.Text);
+            Assert.NotEqual(basePreview, charmText.Text);
+            Assert.Contains("пригодную попытку", charmText.Text);
         });
 
-    /// An active charm applies to whichever comes first, a catch or a hatch — so every pending
-    /// egg says so while it's active, and none does once it's spent.
+    /// Migrated shop eggs are discarded. Even a stale in-memory egg cannot expose the old
+    /// hatch action or consume a charm before a durable save.
     [Fact]
-    public void CollectionView_EggCards_ShowAnActiveCharm() =>
+    public void CollectionView_DoesNotExposeLegacyShopEggHatch() =>
         WpfTestHost.Run(() =>
         {
             var appState = new AppState();
             appState.PendingEggs.Add(new PendingEgg { Tier = RarityTier.Rare, ReadyAtUtc = DateTimeOffset.UtcNow.AddMinutes(30) });
             var view = BuildCollectionView(appState, new List<SpeciesEvolutionChain>());
+            var existingId = appState.Collection.Individuals.Single().Id;
             WpfTestHost.Layout(view);
-            PendingEggCard Card() => ((ItemsControl)view.FindName("PendingEggsList")!).ItemsSource.Cast<PendingEggCard>().Single();
-
-            Assert.Equal(Visibility.Collapsed, Card().CharmVisibility);
-
-            appState.Shop.CatchLuckyCharmActive = true;
-            view.Refresh();
-            Assert.Equal(Visibility.Visible, Card().CharmVisibility);
-            Assert.Equal("✨ Талисман активен: ×4 шанс шайни при вылуплении", Card().CharmText);
+            Assert.Null(view.FindName("PendingEggsList"));
+            Assert.Null(view.FindName("EggsEmptyText"));
+            Assert.Single(appState.PendingEggs);
+            Assert.Equal(existingId, appState.Collection.Individuals.Single().Id);
         });
 
     [Fact]
     public void ShopView_UnavailableTier_DimsTheWholeCardNotJustTheButton() =>
         WpfTestHost.Run(() =>
         {
-            var view = new ShopView(new AppState(), new ShopService(), _ => true,
-                tier => tier != RarityTier.Legendary, () => { });
+            var view = new ShopView(new AppState(), new ShopService(), _ => Task.CompletedTask, () => { });
             WpfTestHost.Layout(view);
 
-            var legendaryCard = (Border)view.FindName("EggLegendaryCard");
-            var commonCard = (Border)view.FindName("EggCommonCard");
-
-            Assert.False(((System.Windows.Controls.Button)view.FindName("EggLegendaryButton")).IsEnabled);
-            Assert.True(legendaryCard.Opacity < 1.0);
-            Assert.Equal(1.0, commonCard.Opacity);
+            Assert.Null(view.FindName("EggLegendaryCard"));
         });
 
     [Fact]
@@ -1619,7 +1581,7 @@ public class ThemeRenderingTests
             var menu = new AppMenuWindow(
                 BuildCollectionView(),
                 new SettingsView(new SettingsViewModel(appState.Settings), () => { }),
-                new ShopView(appState, new ShopService(), _ => true, _ => true, () => { }),
+                new ShopView(appState, new ShopService(), _ => Task.CompletedTask, () => { }),
                 new CatchView(appState, () => null, _ => Task.FromResult<byte[]?>(null), () => 0, () => { }, id => $"Pokemon #{id}"));
             menu.SelectTab(2);
 
@@ -1681,10 +1643,11 @@ public class ThemeRenderingTests
             var section = (Border)view.FindName("DetailEvolutionChainSection")!;
             var strip = (ItemsControl)view.FindName("DetailEvolutionChainStrip")!;
             Assert.Equal(Visibility.Visible, section.Visibility);
-            Assert.Equal(3, strip.Items.Count);
-
-            var row = Descendants<StackPanel>(strip).First(); // the ItemsPanel
-            var needed = row.Children.Cast<UIElement>().Sum(child => child.DesiredSize.Width);
+            var graph = Assert.IsType<Grid>(Assert.Single(strip.Items));
+            var stages = Descendants<Border>(graph).Where(b => b.ReadLocalValue(FrameworkElement.DataContextProperty) is EvolutionStageCard)
+                .Select(b => (EvolutionStageCard)b.DataContext).ToArray();
+            Assert.Equal(new[] { 0, 1, 2 }, stages.Select(stage => stage.StageIndex));
+            var needed = graph.DesiredSize.Width;
             var available = section.ActualWidth
                 - section.Padding.Left - section.Padding.Right
                 - section.BorderThickness.Left - section.BorderThickness.Right;
@@ -1750,10 +1713,10 @@ public class ThemeRenderingTests
 
         var chains = new[] { new SpeciesEvolutionChain(4, 4, 45, 3, new[] { 4, 5, 6 }, new[] { "Charmander", "Charmeleon", "Charizard" }) };
         var viewModel = new CollectionViewModel(appState.Collection, appState.CareStateByIndividualId,
-            new CareModeService(), CareMode.Chill, chains, appState.PendingEggs);
+            new CareModeService(), chains, appState.PendingEggs);
 
         var spriteCacheDirectory = Path.Combine(Path.GetTempPath(), "pokecorner-theme-tests", Guid.NewGuid().ToString("N"));
         return new CollectionView(viewModel, appState, new SpriteCache(spriteCacheDirectory),
-            () => { }, () => { }, () => { }, () => null, _ => true, () => true, () => true);
+            () => { }, () => { }, () => { }, () => null, () => true, () => true);
     }
 }

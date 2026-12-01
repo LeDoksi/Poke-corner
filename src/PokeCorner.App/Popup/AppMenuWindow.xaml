@@ -1,10 +1,17 @@
 <Window x:Class="PokeCorner.App.Popup.AppMenuWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PokéCorner" Width="580" Height="660"
-        Style="{StaticResource AppWindowStyle}"
+        xmlns:local="clr-namespace:PokeCorner.App.Popup"
+        Title="PokéCorner" Width="1280" Height="760" MinWidth="1200" MinHeight="660"
+        Style="{StaticResource AppWindowStyle}" Background="{DynamicResource NdBackgroundBrush}" UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen"
-        WindowStyle="None">
+        WindowStyle="None" SizeChanged="Window_SizeChanged" PreviewKeyDown="Window_PreviewKeyDown" KeyDown="Window_KeyDown">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/PokeCorner;component/Theme/NightDiary.xaml" /></ResourceDictionary.MergedDictionaries>
+            <GridLength x:Key="NdRailWidth">136</GridLength>
+        </ResourceDictionary>
+    </Window.Resources>
     <!-- WindowChrome, not WindowStyle="None" + AllowsTransparency: the transparency route
          gives up hardware rendering, Aero Snap and correct maximized bounds, all of which
          WindowChrome keeps. CaptionHeight="0" routes every click to the content (the brand
@@ -15,7 +22,12 @@
                       CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
-    <Grid>
+    <Grid x:Name="ShellRoot">
+    <!-- Night Diary 2.0 backdrop (D-38): night sky gradient, lavender lamp glow top-left, apricot ember bottom-right. -->
+    <Rectangle Fill="{StaticResource NdBackdropBrush}" IsHitTestVisible="False" />
+    <Rectangle Fill="{StaticResource NdBackdropGlowBrush}" IsHitTestVisible="False" />
+    <Rectangle Fill="{StaticResource NdBackdropEmberBrush}" IsHitTestVisible="False" />
+    <Grid x:Name="ShellContent">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -23,7 +35,7 @@
 
         <!-- Brand strip, doubling as the window's title bar (the OS one is gone) — hence the drag
              handler and the three chrome buttons. -->
-        <Border Grid.Row="0" Background="{StaticResource WindowBackgroundBrush}" Padding="16,10,8,10"
+        <Border x:Name="TitleBar" Grid.Row="0" Background="{StaticResource NdHeaderGradientBrush}" BorderBrush="{StaticResource NdBorderBrush}" BorderThickness="0,0,0,1" Padding="16,0,6,0" Height="48"
                 MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -32,49 +44,121 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Grid Width="26" Height="26" Margin="0,0,10,0">
-                    <Ellipse Stroke="{StaticResource AccentRedBrush}" StrokeThickness="2.5">
-                        <Ellipse.Effect>
-                            <DropShadowEffect Color="#E8384F" BlurRadius="12" ShadowDepth="0" Opacity="0.5" />
-                        </Ellipse.Effect>
-                    </Ellipse>
-                    <Border Height="2.5" Background="{StaticResource AccentRedBrush}" VerticalAlignment="Center" />
-                    <Ellipse Width="9" Height="9" Fill="{StaticResource WindowBackgroundBrush}"
-                             Stroke="{StaticResource AccentRedBrush}" StrokeThickness="2.5"
+                <Grid Width="26" Height="26" Margin="0,0,10,0" Effect="{StaticResource NdApricotGlow}">
+                    <Ellipse Stroke="{StaticResource NdApricotBrush}" StrokeThickness="2.5" Fill="#1B1E3A" />
+                    <Border Height="2.5" Background="{StaticResource NdApricotBrush}" VerticalAlignment="Center" />
+                    <Ellipse Width="9" Height="9" Fill="#1B1E3A"
+                             Stroke="{StaticResource NdApricotBrush}" StrokeThickness="2.5"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
-                <TextBlock VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold">
-                    <Run Text="Poké" Foreground="{StaticResource AccentGoldBrush}" /><Run Text="Corner" Foreground="{StaticResource PrimaryTextBrush}" />
+                <TextBlock VerticalAlignment="Center" FontFamily="{StaticResource NdDisplayFont}" FontSize="15" FontWeight="Bold">
+                    <Run Text="Poké" Foreground="{StaticResource NdTextBrush}" /><Run Text="Corner" Foreground="{StaticResource NdApricotBrush}" />
                 </TextBlock>
+                <TextBlock x:Name="BrandSubtitle" Text="ночной дневник тренера" FontFamily="{StaticResource NdHandFont}" Foreground="{StaticResource NdLavenderBrush}" Opacity="0.85" FontSize="21" Margin="14,0,0,2" VerticalAlignment="Center" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="MinimizeButton" Style="{StaticResource TitleBarButtonStyle}"
-                            Content="&#xE921;" Click="MinimizeButton_Click" ToolTip="Свернуть" />
-                    <Button x:Name="MaximizeButton" Style="{StaticResource TitleBarButtonStyle}"
-                            Content="&#xE922;" Click="MaximizeButton_Click" ToolTip="Развернуть" />
-                    <Button x:Name="CloseButton" Style="{StaticResource TitleBarCloseButtonStyle}"
-                            Content="&#xE8BB;" Click="CloseButton_Click" ToolTip="Закрыть" />
+                    <Border x:Name="WalletPill" CornerRadius="15" Height="30" Padding="5,0,12,0" Margin="0,0,8,0" Background="#14172C" BorderBrush="{StaticResource NdBorderBrush}" BorderThickness="1" VerticalAlignment="Center" ToolTip="Монеты">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="{StaticResource UiCoinImage}" Width="22" Height="22" Margin="0,0,6,0" />
+                            <TextBlock x:Name="WalletText" FontFamily="{StaticResource NdDisplayFont}" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource NdApricotBrush}" VerticalAlignment="Center" AutomationProperties.Name="Монеты" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1" /></TextBlock.RenderTransform></TextBlock>
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="EncountersButton" Content="Встречи · 0" Click="EncountersButton_Click"
+                            Style="{StaticResource NdHeaderButtonStyle}" Margin="0,0,10,0" AutomationProperties.Name="Встречи" />
+                    <Button x:Name="MinimizeButton" Style="{StaticResource NdChromeButtonStyle}"
+                            Content="&#xE921;" Click="MinimizeButton_Click" ToolTip="Свернуть" AutomationProperties.Name="Свернуть" />
+                    <Button x:Name="MaximizeButton" Style="{StaticResource NdChromeButtonStyle}"
+                            Content="&#xE922;" Click="MaximizeButton_Click" ToolTip="Развернуть" AutomationProperties.Name="Развернуть" />
+                    <Button x:Name="CloseButton" Style="{StaticResource NdCloseButtonStyle}"
+                            Content="&#xE8BB;" Click="CloseButton_Click" ToolTip="Закрыть" AutomationProperties.Name="Закрыть" />
                 </StackPanel>
             </Grid>
         </Border>
 
-        <TabControl x:Name="MenuTabControl" Grid.Row="1">
-            <TabItem x:Name="CollectionTab" Header="Коллекция" />
-            <TabItem x:Name="ShopTab" Header="Магазин" />
-            <!-- Header retemplated (text + badge) so a queued catch shows on the tab itself, not just
-                 the tray icon. SetCatchReady toggles CatchBadge and its pulse together. -->
-            <TabItem x:Name="CatchTab">
+        <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <!-- «Сегодня» (D-38): the right-hand diary page; shown only when the window is big enough for it. -->
+        <local:TodayPanel x:Name="TodayColumn" Grid.Column="1" Visibility="Collapsed" />
+        <TabControl x:Name="MenuTabControl" Style="{StaticResource NdShellTabsStyle}">
+            <TabItem x:Name="CornerTab" AutomationProperties.Name="Уголок">
                 <TabItem.Header>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Поймать" VerticalAlignment="Center" />
-                        <Ellipse x:Name="CatchBadge" Width="7" Height="7" Margin="6,0,0,0"
-                                 VerticalAlignment="Center" Fill="{StaticResource AccentRedBrush}"
-                                 Visibility="Collapsed" />
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <Grid Width="30" Height="30" Margin="0,0,0,5" HorizontalAlignment="Center">
+                            <Rectangle Width="30" Height="30" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"><Rectangle.OpacityMask><ImageBrush ImageSource="/PokeCorner;component/Assets/NightDiary/rail-icon-corner.png" Stretch="Uniform"/></Rectangle.OpacityMask></Rectangle>
+                            <Border x:Name="CatchBadge" Style="{StaticResource NdReadyBadgeStyle}" Visibility="Collapsed" Margin="0,-6,-12,0" ToolTip="Покебол готов — есть кого ловить"><TextBlock x:Name="CatchBadgeCount" Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                        </Grid>
+                        <TextBlock Text="Уголок" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+                <TabControl x:Name="CornerTabs" Style="{StaticResource UiContentTabsStyle}">
+                    <TabItem x:Name="CornerHomeTab" Header="Питомец" AutomationProperties.Name="Питомец" />
+                    <TabItem x:Name="CatchTab" Header="Поимка" AutomationProperties.Name="Поимка" />
+                    <TabItem x:Name="AlbumTab" Header="Достижения" AutomationProperties.Name="Достижения" Visibility="Collapsed" />
+                </TabControl>
+            </TabItem>
+            <TabItem x:Name="CollectionTab" AutomationProperties.Name="Покедекс">
+                <TabItem.Header>
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <Grid Width="30" Height="30" Margin="0,0,0,5" HorizontalAlignment="Center">
+                            <Rectangle Width="30" Height="30" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"><Rectangle.OpacityMask><ImageBrush ImageSource="/PokeCorner;component/Assets/NightDiary/rail-icon-pokedex.png" Stretch="Uniform"/></Rectangle.OpacityMask></Rectangle>
+                            <Border x:Name="PokedexReadyBadge" Style="{StaticResource NdReadyBadgeStyle}" Visibility="Collapsed" Margin="0,-6,-12,0" ToolTip="Кто-то готов к эволюции"><TextBlock x:Name="PokedexReadyBadgeCount" Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                        </Grid>
+                        <TextBlock Text="Покедекс" HorizontalAlignment="Center" />
                     </StackPanel>
                 </TabItem.Header>
             </TabItem>
-            <TabItem x:Name="SettingsTab" Header="Настройки" />
+            <TabItem x:Name="ExpeditionsTab" AutomationProperties.Name="Экспедиции">
+                <TabItem.Header>
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <Grid Width="30" Height="30" Margin="0,0,0,5" HorizontalAlignment="Center">
+                            <Rectangle Width="30" Height="30" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"><Rectangle.OpacityMask><ImageBrush ImageSource="/PokeCorner;component/Assets/NightDiary/rail-icon-expeditions.png" Stretch="Uniform"/></Rectangle.OpacityMask></Rectangle>
+                            <Border x:Name="ExpeditionReadyBadge" Style="{StaticResource NdReadyBadgeStyle}" Visibility="Collapsed" Margin="0,-6,-12,0" ToolTip="Команда вернулась — заберите находки"><TextBlock x:Name="ExpeditionReadyBadgeCount" Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                        </Grid>
+                        <TextBlock Text="Экспедиции" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+            </TabItem>
+            <TabItem x:Name="NurseryTab" AutomationProperties.Name="Питомник">
+                <TabItem.Header>
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <Grid Width="30" Height="30" Margin="0,0,0,5" HorizontalAlignment="Center">
+                            <Rectangle Width="30" Height="30" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"><Rectangle.OpacityMask><ImageBrush ImageSource="/PokeCorner;component/Assets/NightDiary/rail-icon-nursery.png" Stretch="Uniform"/></Rectangle.OpacityMask></Rectangle>
+                            <Border x:Name="NurseryReadyBadge" Style="{StaticResource NdReadyBadgeStyle}" Visibility="Collapsed" Margin="0,-6,-12,0" ToolTip="Малыш готов — можно вылупить"><TextBlock x:Name="NurseryReadyBadgeCount" Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+                        </Grid>
+                        <TextBlock Text="Питомник" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+            </TabItem>
+            <TabItem x:Name="ShopTab" AutomationProperties.Name="Магазин">
+                <TabItem.Header>
+                    <StackPanel Orientation="Vertical" VerticalAlignment="Center">
+                        <Grid Width="30" Height="30" Margin="0,0,0,5" HorizontalAlignment="Center">
+                            <Rectangle Width="30" Height="30" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"><Rectangle.OpacityMask><ImageBrush ImageSource="/PokeCorner;component/Assets/NightDiary/rail-icon-shop.png" Stretch="Uniform"/></Rectangle.OpacityMask></Rectangle>
+                            
+                        </Grid>
+                        <TextBlock Text="Магазин" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+            </TabItem>
         </TabControl>
+        <ContentControl x:Name="SettingsContent" Margin="136,0,0,0" Visibility="Collapsed" />
+        <ContentControl x:Name="HostedContent" Margin="136,0,0,0" Visibility="Collapsed" />
+        <StackPanel x:Name="RailSketch" Width="120" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,0,0,0" IsHitTestVisible="False" Visibility="Collapsed">
+            <!-- Section sketch by Astra (margins/*.png, D-25); the code-behind picks the one for the open section. -->
+            <Image x:Name="RailSketchImage" Width="104" Height="104" Stretch="Uniform" Opacity="0.85" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0.5,0.5"><Image.RenderTransform><RotateTransform Angle="-7" /></Image.RenderTransform></Image>
+            <TextBlock x:Name="RailSketchNote" Style="{StaticResource NdMarginNoteStyle}" Text="Компас врёт редко. Я чаще." Margin="0,6,0,0" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="-2" /></TextBlock.RenderTransform></TextBlock>
+        </StackPanel>
+        <!-- A tall rail (big window) has room for a second doodle between the tabs and the foot one (Georgy 13.11). -->
+        <StackPanel x:Name="RailSketchMore" Width="120" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,0,0,0" IsHitTestVisible="False" Visibility="Collapsed">
+            <Image x:Name="RailSketchMoreImage" Width="84" Height="84" Stretch="Uniform" Opacity="0.8" HorizontalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0.5,0.5"><Image.RenderTransform><RotateTransform Angle="8" /></Image.RenderTransform></Image>
+            <TextBlock x:Name="RailSketchMoreNote" Style="{StaticResource NdMarginNoteStyle}" Margin="0,6,0,0" RenderTransformOrigin="0.5,0.5"><TextBlock.RenderTransform><RotateTransform Angle="2.5" /></TextBlock.RenderTransform></TextBlock>
+        </StackPanel>
+        <Button x:Name="SettingsButton" ContentTemplate="{StaticResource NdSettingsButtonTemplate}" Content="Настройки" ToolTip="Настройки" Click="SettingsButton_Click"
+                Style="{StaticResource NdHeaderButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Width="120" Margin="8,0,0,12" AutomationProperties.Name="Открыть настройки" />
+        </Grid>
+    </Grid>
+    <local:ConfirmationOverlay x:Name="ConfirmationHost" Visibility="Collapsed" Panel.ZIndex="10" />
     </Grid>
 </Window>

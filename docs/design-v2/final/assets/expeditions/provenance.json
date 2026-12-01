@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "tool": "built-in image_gen",
+  "purpose": "Eight accepted expedition landscapes; image approval does not certify assembled WPF or release.",
+  "userDirection": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+  "routes": [
+    {
+      "id": "grove",
+      "name": "Лесная роща",
+      "file": "grove.png",
+      "sourceImage": "exec-59c3ed79-c27b-4db5-91b1-69c445d155a4.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 3634982,
+      "sha256": "d3962771a460e1f228f8e72d8b9d998060ea1b5e7f5e88704b67984e73d358ff",
+      "approval": "approved",
+      "history": [
+        {
+          "id": "grove",
+          "name": "Лесная роща",
+          "file": "grove.png",
+          "sourceImage": "exec-1a57f2ac-0081-47ef-b09d-402979ced8a1.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 3029427,
+          "sha256": "846e44e10598e727eb4a2f559a52c97aeff416178a81dc65f311c5a366b0a6e3",
+          "approval": "approved"
+        }
+      ],
+      "approvalNote": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+      "promptFile": "revision-3-prompts.json"
+    },
+    {
+      "id": "lake",
+      "name": "Озёрный берег",
+      "file": "lake.png",
+      "sourceImage": "exec-f8030c06-68ff-425d-aaeb-067045a218dc.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 3605853,
+      "sha256": "9eaaf538512fc37e18873e5e4657db9ab30cde2dc8de89d867b75b8603c1d316",
+      "approval": "approved",
+      "history": [
+        {
+          "sourceImage": "exec-1ae74d1d-ec92-4ffe-ac6c-91e851684265.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 2926225,
+          "sha256": "ae6fb0a5ea45c02c0c575116d4d7c60bb9a9aab5a8b67b8d38b9487124630b97",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User accepted revised expedition illustrations on 2026-10-16 while stopping UI/release work."
+    },
+    {
+      "id": "coast",
+      "name": "Морское побережье",
+      "file": "coast.png",
+      "sourceImage": "exec-3e4904f1-6bf6-491c-8426-6283db2ef80f.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 3552931,
+      "sha256": "26a9fe1b64f910adee962dd1efb1b0e354de7edaed2957413c04683b62a6af01",
+      "approval": "approved",
+      "history": [
+        {
+          "id": "coast",
+          "name": "Морское побережье",
+          "file": "coast.png",
+          "sourceImage": "exec-80f0f0f8-707f-4f2d-83d0-d882d28c34a8.png",
+          "width": 2046,
+          "height": 768,
+          "bytes": 2397338,
+          "sha256": "0572a84d3195a3385ca14cfe4cfce1c9c662a3b0c877d3757225c674453c9009",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+      "promptFile": "revision-3-prompts.json"
+    },
+    {
+      "id": "mountains",
+      "name": "Горные тропы",
+      "file": "mountains.png",
+      "sourceImage": "exec-0817170f-181f-4c84-9808-c0df5351a596.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 3377835,
+      "sha256": "9899023cd92cbe4661dff2fcbdbccb7dc279d3ddecb97be032e84fb891bf07d2",
+      "approval": "approved",
+      "history": [
+        {
+          "id": "mountains",
+          "name": "Горные тропы",
+          "file": "mountains.png",
+          "sourceImage": "exec-8e237326-e49c-40be-87f1-4ba9e2cba23a.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 3022198,
+          "sha256": "0c1e819c794e1b3f79e4403e2a29ae21c15a3a4b264ce07316307c42c21201ff",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+      "promptFile": "revision-3-prompts.json"
+    },
+    {
+      "id": "desert",
+      "name": "Пустынные дюны",
+      "file": "desert.png",
+      "sourceImage": "exec-dada3cde-653b-46f7-ba55-08b2af1e9e0a.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 2131241,
+      "sha256": "618edfcedd6f4439aa3341872bccc304d9c781a3260c8697a3666cc23a1bcefb",
+      "approval": "approved",
+      "history": [
+        {
+          "id": "desert",
+          "name": "Пустынные дюны",
+          "file": "desert.png",
+          "sourceImage": "exec-efa95434-c7cd-4213-a2c7-754fe7406b82.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 1990513,
+          "sha256": "5c65e16aae188750e510cfd6a7a481a8b286bf31a3f062e12b80ff451e994ee7",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+      "promptFile": "revision-3-prompts.json"
+    },
+    {
+      "id": "volcano",
+      "name": "Вулканическая долина",
+      "file": "volcano.png",
+      "sourceImage": "exec-7849a9de-af1e-446d-9d9a-db2f75cb292f.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 2670609,
+      "sha256": "3b0c73f5bf0f160deaf9b5d1ae048a40762efa8dabbd79b78b8a1fbfbf2df4f9",
+      "approval": "approved",
+      "history": [
+        {
+          "sourceImage": "exec-7189e8a7-3091-423b-8891-19b4409dad6c.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 2746321,
+          "sha256": "52a3a229129d7e149821a24a0aa1b8cc3c28d80cdb0fdc55d0a3a8c6fb87d34f",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User accepted revised expedition illustrations on 2026-10-16 while stopping UI/release work."
+    },
+    {
+      "id": "snow",
+      "name": "Снежный перевал",
+      "file": "snow.png",
+      "sourceImage": "exec-40a47fa1-8558-4d61-b401-8ccea97f4434.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 2658503,
+      "sha256": "1f5d87bc17f31dab1303bfedaefc656508bf3862a3c5a6fa60197abbd5b57252",
+      "approval": "approved",
+      "history": [
+        {
+          "id": "snow",
+          "name": "Снежный перевал",
+          "file": "snow.png",
+          "sourceImage": "exec-9edf2d50-49f4-48a2-8ee8-385b9e0cbebd.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 2679916,
+          "sha256": "8c8b9cd4554e60a47747f0cc574e101dc3eda9e4da2366bba31993da86985672",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User explicitly approved all five generated landscapes17Oct2026: картинки экспедиций пиздатые брат, продолжаем, а то я в лимиты уперся. Correction: keep lake, volcano, ruins; replace grove, coast, mountains, desert, snow.",
+      "promptFile": "revision-3-prompts.json"
+    },
+    {
+      "id": "ruins",
+      "name": "Древние руины",
+      "file": "ruins.png",
+      "sourceImage": "exec-424eb34f-33e9-4f1c-865a-05e2d4f2f6c8.png",
+      "width": 2048,
+      "height": 768,
+      "bytes": 2998745,
+      "sha256": "9fe81bf6ed8dffef2ad17240392967b7396b7825aaf7dab8aef0e47f870319a3",
+      "approval": "approved",
+      "history": [
+        {
+          "sourceImage": "exec-ba185949-0d81-4d61-af0f-c249bec45da2.png",
+          "width": 2048,
+          "height": 768,
+          "bytes": 3342348,
+          "sha256": "853c0b213da93fd216ba6b785bbe1f86e3dc4fb709286ac8d620a33b47f1062e",
+          "approval": "pending-in-app-review"
+        }
+      ],
+      "approvalNote": "User accepted revised expedition illustrations on 2026-10-16 while stopping UI/release work."
+    }
+  ]
+}

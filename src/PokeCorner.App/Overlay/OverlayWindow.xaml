@@ -10,8 +10,8 @@
         <!-- Shared "thought bubble" backing shape for the petting reaction and the mood cloud, so
              a bare glyph never has to read against a busy desktop on its own. -->
         <Style x:Key="ThoughtBubbleStyle" TargetType="Border">
-            <Setter Property="Background" Value="#E6FFFFFF" />
-            <Setter Property="BorderBrush" Value="#33000000" />
+            <Setter Property="Background" Value="#E616192B" />
+            <Setter Property="BorderBrush" Value="{StaticResource NdBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="11" />
             <Setter Property="Padding" Value="7,3" />
@@ -35,23 +35,48 @@
             <Image.RenderTransform>
                 <TransformGroup>
                     <ScaleTransform x:Name="SpriteScaleTransform" ScaleX="1" ScaleY="1" />
-                    <TranslateTransform x:Name="SpriteTranslateTransform" X="0" Y="0" />
                 </TransformGroup>
             </Image.RenderTransform>
         </Image>
 
-        <!-- Transient petting/feed reaction: PlayBounce fades the whole bubble's Opacity. -->
-        <Border x:Name="ReactionBubble" Style="{StaticResource ThoughtBubbleStyle}"
-                HorizontalAlignment="Center" VerticalAlignment="Top" Opacity="0">
-            <TextBlock x:Name="ReactionGlyphText" FontSize="18" />
+        <Canvas x:Name="HeartEffects" HorizontalAlignment="Center" VerticalAlignment="Center"
+                IsHitTestVisible="False">
+            <Path x:Name="HeartLeft" Fill="#FF6480" Opacity="0" Data="M 4,0 L 8,0 8,2 10,2 10,0 14,0 14,2 16,2 16,6 14,6 14,8 12,8 12,10 10,10 10,12 8,12 8,10 6,10 6,8 4,8 4,6 2,6 2,2 4,2 Z" />
+            <Path x:Name="HeartMiddle" Fill="#FF6480" Opacity="0" Data="M 4,0 L 8,0 8,2 10,2 10,0 14,0 14,2 16,2 16,6 14,6 14,8 12,8 12,10 10,10 10,12 8,12 8,10 6,10 6,8 4,8 4,6 2,6 2,2 4,2 Z" />
+            <Path x:Name="HeartRight" Fill="#FF6480" Opacity="0" Data="M 4,0 L 8,0 8,2 10,2 10,0 14,0 14,2 16,2 16,6 14,6 14,8 12,8 12,10 10,10 10,12 8,12 8,10 6,10 6,8 4,8 4,6 2,6 2,2 4,2 Z" />
+        </Canvas>
+        <Canvas x:Name="CrumbEffects" HorizontalAlignment="Center" VerticalAlignment="Center"
+                IsHitTestVisible="False">
+            <Rectangle x:Name="CrumbLeft" Width="5" Height="5" Fill="#D39A5B" Opacity="0" />
+            <Rectangle x:Name="CrumbMiddle" Width="4" Height="4" Fill="#E5B579" Opacity="0" />
+            <Rectangle x:Name="CrumbRight" Width="5" Height="5" Fill="#D39A5B" Opacity="0" />
+        </Canvas>
+        <Border x:Name="ThoughtBubble" Style="{StaticResource ThoughtBubbleStyle}"
+                HorizontalAlignment="Center" VerticalAlignment="Top" Visibility="Collapsed">
+            <TextBlock x:Name="ThoughtStage" Foreground="{StaticResource NdTextBrush}" FontSize="17" />
         </Border>
+        <!-- D-30: the pet's reactions (feeding, petting, three sulk stages) as pixel frames, anchored to the
+             visible silhouette by ReactionPlayer.Place. Never takes clicks. -->
+        <Canvas x:Name="ReactionLayer" IsHitTestVisible="False">
+            <Image x:Name="ReactionImage" Stretch="Fill" RenderTransformOrigin="0.5,0.5" />
+        </Canvas>
+        <!-- D-31: something is waiting in the app (evolution, trip, baby, pokéball). Hidden while the pet sulks,
+             so there is never more than one cloud over it. Pinned to the pet's own silhouette by PlaceReadyBadge:
+             the window is much wider than the pet, and a badge in the window's corner hung in the air and
+             crossed onto the neighbouring monitor (Georgy 11.11). -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="ReadyBadge" Height="22" MinWidth="22" CornerRadius="11" Padding="4,0"
+                    Background="#F216192B" BorderBrush="{StaticResource NdApricotBrush}" BorderThickness="1.5"
+                    SnapsToDevicePixels="True" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Path x:Name="ReadyBadgeSpark" Width="11" Height="11" Stretch="Uniform"
+                          Fill="{StaticResource NdApricotBrush}" RenderOptions.EdgeMode="Aliased"
+                          Data="M3,0 h1 v2 h1 v1 h2 v1 h-2 v1 h-1 v2 h-1 v-2 h-1 v-1 h-2 v-1 h2 v-1 h1 z" />
+                    <TextBlock x:Name="ReadyBadgeText" Foreground="{StaticResource NdApricotBrush}" FontSize="12"
+                               FontWeight="Bold" Margin="4,0,2,1" VerticalAlignment="Center" Visibility="Collapsed" />
+                </StackPanel>
+            </Border>
+        </Canvas>
 
-        <!-- Hardcore-neglect mood cloud: shown once the pet is upset enough (MoodCloudThreshold),
-             escalating as mood drops. Offset to the corner so it never overlaps the reaction
-             bubble above, which can still fire while this is on screen. -->
-        <Border x:Name="MoodCloudBubble" Style="{StaticResource ThoughtBubbleStyle}"
-                HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed">
-            <TextBlock x:Name="MoodCloudText" FontSize="16" FontFamily="Segoe UI Emoji" />
-        </Border>
     </Grid>
 </Window>

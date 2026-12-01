@@ -19,6 +19,15 @@ namespace PokeCorner.App.Popup;
 /// and — when clicked — as the contents of the detail overlay.
 public sealed class PokedexCard
 {
+    public int Level { get; init; } = 1;
+    public bool IsBusy { get; init; }
+    public string? FirstTraitId { get; init; }
+    public string? SecondTraitId { get; init; }
+    public string? DescriptionRu { get; init; }
+    public string IndividualText { get; init; } = string.Empty;
+    public string AccessibleName => $"{DisplayName} · {DexNumber} · {LevelText} · {IndividualText}" + (IsShiny ? " · шайни" : "");
+    public string LevelText => $"Ур. {Level}";
+    public string AvailabilityText => IsBusy ? "Занят" : IsActive ? "На столе" : string.Empty;
     public required Guid IndividualId { get; init; }
 
     /// The individual's CURRENT evolution stage — what the sprite, dex number and name all
@@ -66,15 +75,32 @@ public sealed class PokedexCard
     public string EvolutionToolTip => EvolutionProgressDisplay.ToolTip(EvolutionState);
     public double EvolutionBarOpacity => EvolutionProgressDisplay.BarOpacity(EvolutionState);
 
+    /// The tile's line under the name (Georgy 13.11): four states that must not look alike.
+    /// Growing: apricot fill on a dark track. Ready to evolve: a full green line. Final form: a quiet lavender
+    /// line without a track, so it is not read as "full, send it to evolve". Never evolves: no line at all.
+    public bool IsReadyToEvolve { get; init; }
+    public double TileEvolutionValue => EvolutionState == EvolutionProgressState.InProgress ? EvolutionBarValue : 1;
+    public double TileEvolutionOpacity => EvolutionState switch
+    {
+        EvolutionProgressState.NeverEvolves => 0,
+        EvolutionProgressState.InProgress => 1,
+        _ => .4
+    };
+    public Brush TileEvolutionBrush => ThemeBrushes.Get(EvolutionState != EvolutionProgressState.InProgress ? "NdLavenderBrush"
+        : IsReadyToEvolve ? "NdSuccessBrush" : "NdApricotBrush");
+    public Brush TileEvolutionTrack => EvolutionState == EvolutionProgressState.InProgress ? ThemeBrushes.Get("NdSurfaceBrush") : System.Windows.Media.Brushes.Transparent;
+    public string TileEvolutionToolTip => IsReadyToEvolve && EvolutionState == EvolutionProgressState.InProgress
+        ? "Готов к эволюции" : EvolutionToolTip;
+
     /// Detail-overlay-only fields.
     public required string CaughtAtText { get; init; }
+    /// When this individual joined the collection; the trainer's note counts days together from it.
+    public DateTimeOffset CaughtAtUtc { get; init; }
     public required string NatureText { get; init; }
 
     public required bool CanSelect { get; init; }
-    public required string? AvailabilityToolTip { get; init; }
     public required bool IsShiny { get; init; }
     public required bool IsActive { get; init; }
-    public required bool IsAvailableToActivate { get; init; }
 
     /// Static single frame — always assigned when the species' sprite is on disk, so a card
     /// shows real artwork immediately whether or not an animated sprite exists or has landed.
@@ -85,11 +111,14 @@ public sealed class PokedexCard
     public IReadOnlyList<ImageSource>? SpriteFrames { get; init; }
 
     public Visibility PlaceholderVisibility => SpriteImage is null ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility ShinyVisibility => IsShiny ? Visibility.Visible : Visibility.Collapsed;
+    /// D-50: IsShiny is the look worn now; HasShinyLook says the shiny look is open (the ✦ mark on the tile).
+    public bool HasShinyLook { get; init; }
+    public Visibility ShinyVisibility => IsShiny || HasShinyLook ? Visibility.Visible : Visibility.Collapsed;
+    public double ShinyMarkOpacity => IsShiny ? 1 : .55;
+    public string ShinyMarkToolTip => IsShiny ? "Облик шайни" : "Облик шайни открыт";
     public Visibility ActiveBadgeVisibility => IsActive ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility UnavailableBadgeVisibility => IsAvailableToActivate ? Visibility.Collapsed : Visibility.Visible;
 
-    /// Pinned-to-the-top flag.
+    /// Marks an individual as a favorite in its card and details.
     public required bool IsFavorite { get; init; }
 
     public Visibility FavoriteBadgeVisibility => IsFavorite ? Visibility.Visible : Visibility.Collapsed;
@@ -103,9 +132,12 @@ public sealed class PokedexCard
 /// two mean the same thing to the eye: something is there, you just can't see it yet.
 public sealed class EvolutionStageCard
 {
+    public ImageSource? SilhouetteImage { get; init; }
     /// Which stage of the chain this card is, 0-based — needed so the click handler knows
     /// which stage was picked without re-deriving it from position in the ItemsControl.
     public required int StageIndex { get; init; }
+    public int Depth { get; init; }
+    public bool IsParallel { get; init; }
 
     public required bool IsRevealed { get; init; }
 
@@ -166,21 +198,6 @@ public sealed class EvolutionStageCard
         : "Ещё не открыто — продолжай растить питомца";
 }
 
-public sealed class PendingEggCard
-{
-    public required Guid EggId { get; init; }
-    public required string TierName { get; init; }
-    public required Brush TierBrush { get; init; }
-    public required double HatchFraction { get; init; }
-    public required bool IsReady { get; init; }
-    public required string StatusText { get; init; }
-    /// The lucky charm boosts whichever comes first, a catch or a hatch — so while it's active
-    /// every pending egg shows it.
-    public bool CharmActive { get; init; }
-    public Visibility CharmVisibility => CharmActive ? Visibility.Visible : Visibility.Collapsed;
-    public string CharmText => $"✨ Талисман активен: ×{PokeCorner.Core.Domain.ShopService.CatchLuckyCharmShinyMultiplier:0} шанс шайни при вылуплении";
-}
-
 /// Theme-dictionary brush lookup by resource key.
 ///
 /// Fully qualified as System.Windows.Application, not a bare Application — the project has
@@ -219,5 +236,22 @@ public static class RarityDisplay
         // NotifyIcon, which makes the unqualified "Application" type ambiguous between
         // System.Windows.Application and System.Windows.Forms.Application.
         return (Brush)System.Windows.Application.Current.Resources[key];
+    }
+}
+
+internal static class IndividualDisplay
+{
+    public static string Discriminator(IEnumerable<PokemonIndividual> collection, Guid individualId, bool always = false)
+    {
+        var individuals = collection.ToArray();
+        var individual = individuals.FirstOrDefault(p => p.Id == individualId);
+        if (individual is null) return string.Empty;
+        var peers = individuals.Where(p => p.CurrentSpeciesId == individual.CurrentSpeciesId)
+            .OrderBy(p => p.CaughtAtUtc).ThenBy(p => p.Id).ToArray();
+        if (!always && peers.Length < 2) return string.Empty;
+        // What tells two Bulbasaurs apart for the player is when each was caught, not an internal ordinal.
+        var caught = individual.CaughtAtUtc.ToLocalTime();
+        var sameDay = peers.Count(p => p.CaughtAtUtc.ToLocalTime().Date == caught.Date) > 1;
+        return sameDay ? $"Пойман {caught:dd.MM.yyyy} в {caught:HH:mm}" : $"Пойман {caught:dd.MM.yyyy}";
     }
 }

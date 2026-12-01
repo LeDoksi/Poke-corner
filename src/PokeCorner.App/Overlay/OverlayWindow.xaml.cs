@@ -1,9 +1,13 @@
+using PokeCorner.Core;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Controls;
+using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace PokeCorner.App.Overlay;
 
@@ -20,6 +24,9 @@ public partial class OverlayWindow : Window
     private SpriteAnimator? _animator;
     private System.Windows.Point _mouseDownPosition;
     private bool _isDragging;
+    private readonly DispatcherTimer _stillEffectTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private int _thoughtStage;
+    private bool _thoughtAnimated;
 
     /// Field, not a local: SetWinEventHook stores only the raw function pointer, so a
     /// delegate that the GC is free to collect would leave Windows calling into freed
@@ -50,9 +57,94 @@ public partial class OverlayWindow : Window
     /// next launch instead of always snapping back to the configured corner.
     public event Action? PositionChanged;
 
+    /// (sheet, frame) of the reaction being shown; the app starts the crunch on the feeding bite.
+    public event Action<string, int>? ReactionFrame;
+    private readonly ReactionPlayer _reactions;
+    private Int32Rect _silhouette;
+    private (int Width, int Height) _spriteSource;
+    /// The sulk stage now shown or arriving (0 = none).
+    public int MoodStage => _reactions.MoodStage;
+
+    /// The pet's visible silhouette and the part of the window that is on its monitor, both in window
+    /// coordinates. Null until a sprite is set.
+    private (Rect Silhouette, Rect Allowed, double Scale, double Pad)? PetGeometry()
+    {
+        var size = _spriteSizeDips > 0 ? _spriteSizeDips : 96;
+        if (_spriteSource.Width <= 0) return null;
+        var pad = Math.Max(0, (Width is > 0 and var w ? w : WindowSizeFor(size)) - size) / 2;
+        var scale = size / Math.Max(_spriteSource.Width, _spriteSource.Height);
+        var offsetX = pad + (size - _spriteSource.Width * scale) / 2;
+        var offsetY = pad + (size - _spriteSource.Height * scale) / 2;
+        var silhouette = new Rect(offsetX + _silhouette.X * scale, offsetY + _silhouette.Y * scale,
+            _silhouette.Width * scale, _silhouette.Height * scale);
+        var windowSize = size + pad * 2;
+        // Only the part of the window that is on screen counts: in a corner the headroom hangs off the
+        // edge, and a cloud drawn there is invisible (Georgy 04.11: on a 150% laptop it landed on the pet).
+        var allowed = new Rect(0, 0, windowSize, windowSize);
+        if (IsLoaded && Width > 0)
+        {
+            var dpi = DpiFor(this);
+            var center = new System.Drawing.Point((int)((Left + windowSize / 2) * dpi.DpiScaleX), (int)((Top + windowSize / 2) * dpi.DpiScaleY));
+            var work = ToDips(System.Windows.Forms.Screen.FromPoint(center).WorkingArea, dpi);
+            var visible = Rect.Intersect(new Rect(Left, Top, windowSize, windowSize), work);
+            if (!visible.IsEmpty) allowed = new Rect(visible.X - Left, visible.Y - Top, visible.Width, visible.Height);
+        }
+        return (silhouette, allowed, scale, pad);
+    }
+
+    private void PlaceReaction()
+    {
+        if (PetGeometry() is not { } geometry) return;
+        var (silhouette, allowed, scale, pad) = geometry;
+        // A whole number of screen pixels per frame pixel, matched to the sprite: 1 at the usual 96 px pet.
+        // ...but never so big that the cloud no longer fits beside the pet inside the window's headroom.
+        var unit = Math.Clamp(Math.Round(scale), 1, Math.Max(1, Math.Floor(pad / ReactionReach)));
+        ReactionImage.Width = ReactionImage.Height = ReactionPlayer.FrameSize * unit;
+        var (topLeft, mirrored) = ReactionPlayer.Place(silhouette, allowed, unit, _reactions.AnchorKind);
+        Canvas.SetLeft(ReactionImage, topLeft.X);
+        Canvas.SetTop(ReactionImage, topLeft.Y);
+        ReactionImage.RenderTransform = mirrored ? new ScaleTransform(-1, 1) : Transform.Identity;
+        PlaceReadyBadge();
+    }
+
+    /// Where the ready badge goes: sitting on the top-right corner of the pet's silhouette, a third of it
+    /// outside, and never outside `allowed` — so it stays with the pet and on the pet's own monitor.
+    public static System.Windows.Point ReadyBadgePosition(Rect silhouette, Rect allowed, System.Windows.Size badge)
+    {
+        var x = silhouette.Right - badge.Width * 2 / 3;
+        var y = silhouette.Top - badge.Height / 3;
+        return new(Math.Clamp(x, allowed.Left, Math.Max(allowed.Left, allowed.Right - badge.Width)),
+            Math.Clamp(y, allowed.Top, Math.Max(allowed.Top, allowed.Bottom - badge.Height)));
+    }
+
+    private void PlaceReadyBadge()
+    {
+        if (ReadyBadge.Visibility != Visibility.Visible || PetGeometry() is not { } geometry) return;
+        var (silhouette, allowed) = (geometry.Silhouette, geometry.Allowed);
+        ReadyBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var spot = ReadyBadgePosition(silhouette, allowed, ReadyBadge.DesiredSize);
+        Canvas.SetLeft(ReadyBadge, spot.X);
+        Canvas.SetTop(ReadyBadge, spot.Y);
+    }
+
     public OverlayWindow()
     {
         InitializeComponent();
+        ThoughtBubble.Tag = 0;
+        _reactions = new ReactionPlayer(ReactionImage);
+        _reactions.VisibilityChanged += () => { PlaceReaction(); UpdateReadyBadge(); };
+        _reactions.FrameShown += (sheet, frame) => { PlaceReaction(); ReactionFrame?.Invoke(sheet, frame); };
+        _stillEffectTimer.Tick += (_, _) =>
+        {
+            _stillEffectTimer.Stop();
+            foreach (var shape in HeartEffects.Children.OfType<Shape>().Concat(CrumbEffects.Children.OfType<Shape>()))
+                shape.Opacity = 0;
+        };
+        Loaded += (_, _) => SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
+        Loaded += (_, _) => PlaceReadyBadge();
+        LocationChanged += (_, _) => PlaceReadyBadge();
+        SizeChanged += (_, _) => PlaceReadyBadge();
+        Unloaded += (_, _) => SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
         _foregroundChangedCallback = (_, _, _, _, _, _, _) => ForegroundWindowChanged?.Invoke();
         SourceInitialized += (_, _) =>
         {
@@ -65,6 +157,7 @@ public partial class OverlayWindow : Window
         };
         Closed += (_, _) =>
         {
+            _stillEffectTimer.Stop();
             if (_foregroundHook != IntPtr.Zero) UnhookWinEvent(_foregroundHook);
             _foregroundHook = IntPtr.Zero;
         };
@@ -141,16 +234,10 @@ public partial class OverlayWindow : Window
         _animator?.Stop();
         _animator = null;
 
-        // A held (FillBehavior.HoldEnd) animation outranks any later plain property
-        // assignment in WPF's value precedence, so PlayRanAwayReaction's fade/slide would
-        // otherwise keep the sprite invisible and off-position forever — SetMoodTint's
-        // assignments and every subsequent reveal would silently do nothing. Clearing the
-        // clocks with BeginAnimation(property, null) restores local-value precedence, so
-        // every fresh reveal starts from a clean, fully visible, un-translated state.
+        // Clear held animations before assigning the next sprite; held WPF values outrank
+        // plain property assignments and could otherwise leave it invisible or displaced.
         SpriteImage.BeginAnimation(OpacityProperty, null);
-        SpriteTranslateTransform.BeginAnimation(TranslateTransform.YProperty, null);
         SpriteImage.Opacity = 1.0;
-        SpriteTranslateTransform.Y = 0;
 
         if (frames.Count == 0)
         {
@@ -160,6 +247,9 @@ public partial class OverlayWindow : Window
 
         // frameCount comes from frames.Count right here, so FrameSequencer and SpriteAnimator can
         // never disagree; a single frame just means a static image.
+        _silhouette = ReactionPlayer.SilhouetteOf(frames);
+        _spriteSource = frames[0] is System.Windows.Media.Imaging.BitmapSource first ? (first.PixelWidth, first.PixelHeight) : (96, 96);
+        PlaceReaction();
         var sequencer = new FrameSequencer(frames.Count, IdleFrameDuration);
         _animator = new SpriteAnimator(SpriteImage, sequencer, frames);
         _animator.Start();
@@ -226,6 +316,14 @@ public partial class OverlayWindow : Window
     /// Raising any animation's peak scale past this constant re-introduces the clipping.
     public const double SpriteScaleHeadroom = 1.4;
 
+    /// How far a reaction cloud reaches past the pet's silhouette, in frame pixels (64-px frame,
+    /// anchored 18 px inside the silhouette, plus a small margin). The window adds this much on every
+    /// side on top of the scale headroom, so a cloud never has to be pushed back over the pet.
+    public const double ReactionReach = 48;
+
+    /// Window side for a pet of `size` DIPs: room for the 1.4x evolution flash plus the reaction cloud.
+    public static double WindowSizeFor(double size) => size * SpriteScaleHeadroom + 2 * ReactionReach;
+
     /// The size the sprite itself is drawn at, in DIPs — the configured pet size, not the
     /// padded window. Zero until the first PositionAt.
     private double _spriteSizeDips;
@@ -246,15 +344,20 @@ public partial class OverlayWindow : Window
     /// sizePixels is treated as DIPs on purpose: the setting is a perceived size, so the pet
     /// should look the same next to everything else on a 150% display rather than shrinking
     /// to two-thirds of it.
-    public void PositionAt(ScreenCorner corner, int monitorIndex, int sizePixels, int? rememberedX = null, int? rememberedY = null)
+    /// Returns true when the remembered drag spot was used, false when it fell back to the corner
+    /// (no spot, or its monitor is not connected yet).
+    public bool PositionAt(ScreenCorner corner, int monitorIndex, int sizePixels, int? rememberedX = null, int? rememberedY = null,
+        PetSpot? spot = null)
     {
         // The sprite keeps the configured size; only the window around it grows, so the pet
         // looks identical to before — it simply is no longer clipped when it scales up.
         _spriteSizeDips = sizePixels;
         SpriteImage.Width = sizePixels;
         SpriteImage.Height = sizePixels;
+        HeartEffects.Width = HeartEffects.Height = sizePixels;
+        CrumbEffects.Width = CrumbEffects.Height = sizePixels;
 
-        var windowSize = sizePixels * SpriteScaleHeadroom;
+        var windowSize = WindowSizeFor(sizePixels);
         Width = windowSize;
         Height = windowSize;
 
@@ -266,28 +369,91 @@ public partial class OverlayWindow : Window
         var dpi = DpiFor(this);
         var screens = System.Windows.Forms.Screen.AllScreens;
 
-        // A remembered spot from a manual drag wins over the corner setting — but only if it's
-        // still somewhere on a currently-connected monitor (a disconnected second monitor
-        // would otherwise strand the pet off-screen forever).
-        // The remembered pair is a WINDOW origin on both sides of the round trip — App stores
-        // Left/Top and hands the same numbers back — so it is restored verbatim and only the
-        // on-a-connected-monitor test needs the window's (padded) size.
-        if (rememberedX is { } x && rememberedY is { } y &&
-            screens.Any(s => IsOnWorkArea(x, y, windowSize, ToDips(s.WorkingArea, dpi))))
+        // A remembered spot from a manual drag wins over the corner setting — but only if its
+        // monitor is connected right now. Otherwise the pet waits in the corner and App keeps
+        // retrying (a second monitor attaches late after a reboot; a game's mode switch
+        // reshuffles monitor origins for a moment).
+        if (ResolveRememberedOrigin(sizePixels, spot, rememberedX, rememberedY) is { } origin)
         {
-            (Left, Top) = (x, y);
+            (Left, Top) = (origin.X, origin.Y);
             KeepAboveAppsBelowShell(this);
-            return;
+            return true;
         }
 
         var screen = monitorIndex >= 0 && monitorIndex < screens.Length ? screens[monitorIndex] : System.Windows.Forms.Screen.PrimaryScreen!;
-        var position = CornerPosition(corner, ToDips(screen.WorkingArea, dpi), sizePixels);
-        (Left, Top) = (position.X - headroomPad, position.Y - headroomPad);
+        var workArea = ToDips(screen.WorkingArea, dpi);
+        var position = CornerPosition(corner, workArea, sizePixels);
+        (Left, Top) = (Math.Clamp(position.X - headroomPad, workArea.Left, Math.Max(workArea.Left, workArea.Right - windowSize)),
+            Math.Clamp(position.Y - headroomPad, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - windowSize)));
 
         // Moving/resizing a window can drop it behind others; re-top it right away instead of
         // waiting for the next foreground switch.
         KeepAboveAppsBelowShell(this);
+        return false;
     }
+
+    /// Where the window origin belongs for the remembered drag spot, or null when that spot's
+    /// monitor is not connected. Pure lookup: moves nothing, so App can call it every tick to
+    /// notice that Windows (or a fullscreen game's mode switch) shoved the pet elsewhere.
+    ///
+    /// `spot` (monitor + offset) is preferred; the bare legacy pair is only for saves made before
+    /// PetSpot existed. Both clamp the VISIBLE sprite onto the working area, not the padded window:
+    /// the transparent headroom may hang off the edge.
+    public System.Windows.Point? ResolveRememberedOrigin(int sizePixels, PetSpot? spot, int? rememberedX, int? rememberedY)
+    {
+        var windowSize = WindowSizeFor(sizePixels);
+        var headroomPad = (windowSize - sizePixels) / 2;
+        var dpi = DpiFor(this);
+        var screens = System.Windows.Forms.Screen.AllScreens;
+
+        Rect area;
+        double x, y;
+        if (spot is not null)
+        {
+            var index = PetSpotMatcher.FindMonitor(spot, screens.Select(Describe).ToList());
+            if (index < 0) return null;
+            area = ToDips(screens[index].WorkingArea, dpi);
+            (x, y) = (area.Left + spot.OffsetX, area.Top + spot.OffsetY);
+        }
+        else if (rememberedX is { } legacyX && rememberedY is { } legacyY)
+        {
+            // The remembered pair is a WINDOW origin on both sides of the round trip — App stores
+            // Left/Top and hands the same numbers back — so only the on-a-connected-monitor test
+            // needs the window's (padded) size.
+            var found = screens.Select(s => (Rect?)ToDips(s.WorkingArea, dpi))
+                .FirstOrDefault(a => a is { } bounds && IsOnWorkArea(legacyX, legacyY, windowSize, bounds));
+            if (found is not { } legacyArea) return null;
+            (area, x, y) = (legacyArea, legacyX, legacyY);
+        }
+        else return null;
+
+        return new System.Windows.Point(
+            Math.Clamp(x, area.Left - headroomPad, Math.Max(area.Left - headroomPad, area.Right - windowSize + headroomPad)),
+            Math.Clamp(y, area.Top - headroomPad, Math.Max(area.Top - headroomPad, area.Bottom - windowSize + headroomPad)));
+    }
+
+    /// The pet's current spot pinned to the monitor under the visible sprite's centre — what App
+    /// saves after a drag. Null before the first PositionAt.
+    public PetSpot? CaptureSpot()
+    {
+        if (_spriteSizeDips <= 0) return null;
+        var dpi = DpiFor(this);
+        var sprite = SpriteBounds;
+        var center = new System.Drawing.Point((int)((sprite.X + sprite.Width / 2) * dpi.DpiScaleX),
+            (int)((sprite.Y + sprite.Height / 2) * dpi.DpiScaleY));
+        var screen = System.Windows.Forms.Screen.FromPoint(center);
+        var area = ToDips(screen.WorkingArea, dpi);
+        var monitor = Describe(screen);
+        return new PetSpot(monitor.DeviceName, monitor.X, monitor.Y, monitor.Width, monitor.Height,
+            (int)Math.Round(Left - area.Left), (int)Math.Round(Top - area.Top));
+    }
+
+    private static MonitorDescriptor Describe(System.Windows.Forms.Screen screen) =>
+        new(screen.DeviceName, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
+
+    /// True only inside DragMove()'s modal loop. Not _isDragging: that one stays set until the
+    /// next mouse-down, because DragMove swallows the mouse-up.
+    public bool IsBeingDragged { get; private set; }
 
     // Click-vs-drag detection via explicit mouse capture + a MouseMove threshold, not a
     // before/after position comparison around DragMove(): DragMove() runs its own Win32
@@ -316,7 +482,9 @@ public partial class OverlayWindow : Window
         {
             _isDragging = true;
             SpriteImage.ReleaseMouseCapture();
-            DragMove(); // blocks until mouse-up; this call is now only reached for a real drag.
+            IsBeingDragged = true;
+            try { DragMove(); } // blocks until mouse-up; this call is now only reached for a real drag.
+            finally { IsBeingDragged = false; }
             PositionChanged?.Invoke();
         }
     }
@@ -387,12 +555,146 @@ public partial class OverlayWindow : Window
     /// installer already requires. Used only as DpiFor's pre-Show fallback.
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
 
-    public void PlayPetReaction() => PlayBounce(peakScale: 1.15, durationMs: 300, glyph: "❤");
+    public void PlayPetReaction()
+    {
+        PlayBounce(peakScale: 1.15, durationMs: 300);
+        _reactions.PlayOnce("petting");
+    }
 
-    public void PlayFeedReaction() => PlayBounce(peakScale: 1.3, durationMs: 400, glyph: "+2250");
+    public void PlayFeedReaction()
+    {
+        PlayBounce(peakScale: 1.3, durationMs: 400);
+        _reactions.PlayOnce("feeding");
+    }
+
+    /// The sulk stage for this long without attention: 3 h, 4.5 h, 5.75 h. Shared with the corner.
+    public static int SulkStage(TimeSpan idle) =>
+        idle >= TimeSpan.FromHours(5.75) ? 3 : idle >= TimeSpan.FromHours(4.5) ? 2 : idle >= TimeSpan.FromHours(3) ? 1 : 0;
+
+    public void UpdateThought(DateTimeOffset lastInteractionUtc, DateTimeOffset nowUtc)
+    {
+        var stage = SulkStage(nowUtc - lastInteractionUtc);
+        if (stage != _thoughtStage)
+        {
+            _thoughtStage = stage;
+            ThoughtBubble.Tag = stage;
+            // D-30: the sulk is the pixel cloud now; the old text bubble stays hidden.
+            ThoughtBubble.Visibility = Visibility.Collapsed;
+            _reactions.SetMood(stage);
+            UpdateReadyBadge();
+        }
+        UpdateThoughtMotion();
+    }
+
+    private int _readyCount;
+
+    /// D-31: the number of things waiting in the app; the badge stays hidden while the sulk cloud shows.
+    public void SetReadyCount(int count)
+    {
+        if (count == _readyCount) return;
+        _readyCount = count;
+        UpdateReadyBadge();
+    }
+
+    private void UpdateReadyBadge()
+    {
+        ReadyBadgeText.Text = _readyCount.ToString();
+        ReadyBadgeText.Visibility = _readyCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        ReadyBadge.Visibility = _readyCount > 0 && _thoughtStage == 0 && !_reactions.IsShowing ? Visibility.Visible : Visibility.Collapsed;
+        PlaceReadyBadge();
+        UpdateReadyBadgeMotion();
+    }
+
+    private bool _readyBadgeAnimated;
+
+    /// A slow breath of the spark, so the badge reads as "alive" without nagging; still when Windows animations are off.
+    private void UpdateReadyBadgeMotion()
+    {
+        var animate = ReadyBadge.Visibility == Visibility.Visible && SystemParameters.ClientAreaAnimation;
+        if (animate == _readyBadgeAnimated) return;
+        _readyBadgeAnimated = animate;
+        ReadyBadgeSpark.BeginAnimation(OpacityProperty, animate
+            ? new DoubleAnimation(1, .45, TimeSpan.FromSeconds(1.4))
+            {
+                AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            }
+            : null);
+    }
+
+    private void SystemParameters_StaticPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SystemParameters.ClientAreaAnimation)) return;
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateMotion); return; }
+        UpdateMotion();
+    }
+
+    private void UpdateMotion()
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            ClearScaleAnimations();
+            foreach (var shape in HeartEffects.Children.OfType<Shape>().Concat(CrumbEffects.Children.OfType<Shape>()))
+            {
+                shape.BeginAnimation(OpacityProperty, null);
+                shape.Opacity = 0;
+            }
+        }
+        UpdateThoughtMotion();
+        UpdateReadyBadgeMotion();
+    }
+
+    private void UpdateThoughtMotion()
+    {
+        var animate = _thoughtStage > 0 && SystemParameters.ClientAreaAnimation;
+        if (animate == _thoughtAnimated) return;
+        _thoughtAnimated = animate;
+        ThoughtStage.BeginAnimation(OpacityProperty, animate
+            ? new DoubleAnimation(.65, 1, TimeSpan.FromSeconds(1))
+                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
+            : null);
+        if (!animate) ThoughtStage.Opacity = 1;
+    }
+
+    private void PlayParticles(Canvas canvas, params Shape[] particles)
+    {
+        var size = _spriteSizeDips > 0 ? _spriteSizeDips : 96;
+        canvas.Width = canvas.Height = size;
+        for (var i = 0; i < particles.Length; i++)
+        {
+            var particle = particles[i];
+            Canvas.SetLeft(particle, size * (.32 + .16 * i));
+            Canvas.SetTop(particle, size * (canvas == HeartEffects ? .12 : .38));
+            particle.BeginAnimation(OpacityProperty, null);
+            var shift = particle.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            particle.RenderTransform = shift;
+            shift.BeginAnimation(TranslateTransform.XProperty, null);
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            shift.X = shift.Y = 0;
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                particle.Opacity = 1;
+                continue;
+            }
+            var opacity = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(650) };
+            opacity.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(1)));
+            particle.BeginAnimation(OpacityProperty, opacity);
+            shift.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(0, (i - 1) * 14, TimeSpan.FromMilliseconds(650)));
+            shift.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(0, -Math.Min(24, size * .2), TimeSpan.FromMilliseconds(650)));
+        }
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            _stillEffectTimer.Stop();
+            _stillEffectTimer.Start();
+        }
+    }
 
     public void PlayEvolutionFlash()
     {
+        if (!SystemParameters.ClientAreaAnimation) return;
         KeepAboveAppsBelowShell(this); // scales to 1.4 — same clipping risk as PlayBounce
 
         // Same held-animation precedence problem as in SetSpriteFrames: a still-holding
@@ -405,73 +707,6 @@ public partial class OverlayWindow : Window
         SpriteScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, flash);
     }
 
-    public void PlayRanAwayReaction()
-    {
-        var slide = new DoubleAnimation(0, Height, TimeSpan.FromMilliseconds(400));
-        var fade = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(400));
-        SpriteTranslateTransform.BeginAnimation(TranslateTransform.YProperty, slide);
-        SpriteImage.BeginAnimation(OpacityProperty, fade);
-    }
-
-    /// mood below this fraction of the way to full decay shows the mood cloud — deliberately
-    /// past the halfway point ("не сразу, а когда питомец уже достаточно обижен"): roughly the
-    /// last 40% of the 6-hour Hardcore window.
-    private const double MoodCloudThreshold = 0.4;
-
-    /// Advances once per SetMoodTint call (App's growth tick, ~once/second while Hardcore) so
-    /// the mood cloud's glyph can cycle/escalate without this window needing its own timer.
-    private int _moodCloudTicks;
-
-    /// mood: 0.0 (long-neglected) to 1.0 (just interacted with) — CareModeService.ComputeMood's
-    /// output, applied continuously so the sprite visibly droops/dims as Hardcore neglect
-    /// approaches the run-away threshold, not just at the moment it triggers.
-    ///
-    /// opacityFloor: how dim the sprite may get at mood=0.0 (the caller picks ~0.15-0.2, so a pet
-    /// at the deadline reads as "fading away").
-    ///
-    /// Also drives the mood cloud: visible once mood drops under MoodCloudThreshold, with glyphs
-    /// alternating faster as it keeps falling toward 0.
-    public void SetMoodTint(double mood, double opacityFloor = 0.5)
-    {
-        SpriteTranslateTransform.Y = DroopOffsetFor(mood);
-        SpriteImage.Opacity = OpacityFor(mood, opacityFloor);
-
-        if (mood >= MoodCloudThreshold)
-        {
-            MoodCloudBubble.Visibility = Visibility.Collapsed;
-            _moodCloudTicks = 0;
-            return;
-        }
-
-        MoodCloudBubble.Visibility = Visibility.Visible;
-
-        // 0 right as the cloud first appears, 1 right at mood == 0 (about to run away).
-        var severity = Math.Clamp(1.0 - mood / MoodCloudThreshold, 0.0, 1.0);
-
-        // Glyph swap speeds up as severity rises: every 3rd tick near the threshold, every
-        // tick once fully upset. Ticks arrive ~once/second off App's growth timer.
-        var cyclePeriodTicks = Math.Max(1, 3 - (int)Math.Round(severity * 2));
-        _moodCloudTicks++;
-        var showBrokenHeart = (_moodCloudTicks / cyclePeriodTicks) % 2 == 0;
-        MoodCloudText.Text = showBrokenHeart ? "💔" : severity > 0.66 ? "💢💢" : "💢";
-    }
-
-    /// Clears droop/dim/mood-cloud state left over from Hardcore neglect. Called whenever the care
-    /// mode isn't Hardcore; otherwise switching away mid-neglect would leave the sprite stuck dim,
-    /// since nothing would call SetMoodTint again.
-    public void ResetMoodTint()
-    {
-        SpriteTranslateTransform.Y = 0;
-        SpriteImage.Opacity = 1.0;
-        MoodCloudBubble.Visibility = Visibility.Collapsed;
-        _moodCloudTicks = 0;
-    }
-
-    /// Pure droop/opacity formulas, pulled out of SetMoodTint so the math is directly testable
-    /// without a live WPF window — same pattern as ToDips/CornerPosition/IsOnWorkArea above.
-    public static double DroopOffsetFor(double mood) => (1.0 - mood) * 10;
-    public static double OpacityFor(double mood, double opacityFloor) => opacityFloor + mood * (1.0 - opacityFloor);
-
     /// Removes any still-holding scale animation clock (and the glyph fade's) so a newly
     /// started bounce/flash isn't silently outranked by the previous one's held end value.
     private void ClearScaleAnimations()
@@ -482,8 +717,9 @@ public partial class OverlayWindow : Window
         SpriteScaleTransform.ScaleY = 1.0;
     }
 
-    private void PlayBounce(double peakScale, int durationMs, string glyph)
+    private void PlayBounce(double peakScale, int durationMs)
     {
+        if (!SystemParameters.ClientAreaAnimation) return;
         // The sprite scales up past its normal footprint here, into the space the progress
         // panel occupies. These are two independent top-level windows with independent
         // z-order, so being merely "usually above" the panel is not enough — a bounce that
@@ -501,14 +737,6 @@ public partial class OverlayWindow : Window
         SpriteScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, bounce);
         SpriteScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, bounce);
 
-        // Same reason as above: the previous fade holds Opacity at 0, which would outrank
-        // this plain assignment and make the bubble invisible on every bounce after the first.
-        // The whole bubble (backing shape + glyph) fades as one unit — see ThoughtBubbleStyle.
-        ReactionBubble.BeginAnimation(OpacityProperty, null);
-        ReactionGlyphText.Text = glyph;
-        ReactionBubble.Opacity = 1.0;
-        var fadeUp = new DoubleAnimation(1.0, 0.0, TimeSpan.FromMilliseconds(durationMs * 2));
-        ReactionBubble.BeginAnimation(OpacityProperty, fadeUp);
     }
 }
 

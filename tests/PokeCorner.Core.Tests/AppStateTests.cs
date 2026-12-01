@@ -169,7 +169,8 @@ public class AppStateTests
 
         Assert.True(state.CareStateByIndividualId.ContainsKey(individual.Id));
         Assert.Equal(careState.LastInteractionUtc, state.CareStateByIndividualId[individual.Id].LastInteractionUtc);
-        Assert.Equal(careState.RanAwayUntilUtc, state.CareStateByIndividualId[individual.Id].RanAwayUntilUtc);
+        Assert.Null(state.CareStateByIndividualId[individual.Id].RanAwayUntilUtc);
+        Assert.NotNull(careState.RanAwayUntilUtc);
     }
 
     /// Regression for the "прогресс сбрасывается при перезапуске" report: the catch and treat
@@ -249,7 +250,7 @@ public class AppStateTests
 
         state.Hydrate(data);
 
-        Assert.Equal(CareMode.Hardcore, state.Settings.CareMode);
+        Assert.Equal(CareMode.Chill, state.Settings.CareMode);
         Assert.False(state.Settings.AutoHideInFullscreen);
         Assert.True(state.Settings.StartWithWindows);
         Assert.Equal("TopLeft", state.Settings.ScreenCorner);
@@ -517,7 +518,8 @@ public class AppStateTests
             {
                 CareMode = CareMode.Hardcore, AutoHideInFullscreen = false, StartWithWindows = true,
                 ScreenCorner = "TopLeft", MonitorIndex = 1, PetSizePixels = 128, ShowProgressPanel = true,
-                PetPositionX = 10, PetPositionY = 20, CrySoundVolume = 33, SuperHardcoreEnabled = true
+                PetPositionX = 10, PetPositionY = 20, CrySoundVolume = 33, SuperHardcoreEnabled = true,
+                PetSpot = new PetSpot(@"\\.\DISPLAY2", 2560, 0, 1920, 1080, 1700, 900)
             },
             FeedingTreats = 5,
             CatchAccumulatorUnits = 111,
@@ -534,6 +536,8 @@ public class AppStateTests
 
         var saved = state.ToSaveData(pendingCatchCount: 2);
 
+        original.Settings.CareMode = CareMode.Chill;
+        original.Settings.SuperHardcoreEnabled = false;
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(original), System.Text.Json.JsonSerializer.Serialize(saved));
     }
 }

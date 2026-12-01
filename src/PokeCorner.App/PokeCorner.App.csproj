@@ -1,30 +1,20 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\PokeCorner.Core\PokeCorner.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The app's entire runtime state directory, shipped pre-populated: static sprite PNGs
-         and animated GIFs for every species in the bundled catalog. It lands at
-         <output>\Data\{sprites,animated} — exactly where AppPaths points SpriteCache and the
-         animated cache — so a fresh install is fully offline on first launch with no copy
-         step at all. Loose files on purpose: PublishSingleFile bundles managed assemblies,
-         not Content, so this stays a plain folder the MSI can install and grant write
-         access to. -->
-    <Content Include="Data\**\*" CopyToOutputDirectory="PreserveNewest" />
-
-    <!-- Seeds Data\catalog.json from the same bundled catalog SpriteCache embeds as its
-         offline fallback. The two files are the identical shape (a serialized
-         List<SpeciesEvolutionChain>), so linking rather than copying keeps one source of
-         truth. Having it on disk at first launch is what stops OnStartup's staleness check
-         from firing a network crawl on a brand new install. -->
+    <!-- Frozen v1 chain lookup for existing saves; canonical eligibility comes from RuntimePackage.props. -->
     <Content Include="..\PokeCorner.Core\PokeApi\OfflineStarterFallback.json"
              Link="Data\catalog.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <Version>1.1.21</Version>
+    <AssemblyVersion>1.1.21.0</AssemblyVersion>
+    <FileVersion>1.1.21.0</FileVersion>
     <!-- Ships as <InstallDir>\PokeCorner.exe. Nothing hardcodes the file name (restart and
          autostart both use Environment.ProcessPath), so this is purely cosmetic-but-required
          packaging: the shortcut target the user sees should not say "PokeCorner.App". -->
@@ -40,4 +30,32 @@
     <ApplicationIcon>PokeCorner.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\docs\design-v2\final\runtime-package.json" Link="Data\final\runtime-package.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="RuntimePackage.props" />
+  <ItemGroup><Resource Include="..\..\docs\design-v2\final\assets\shop\evolution-stone.png" Link="Assets\UiSystem\evolution-stone.png" /></ItemGroup>
+  <ItemGroup><Resource Include="..\..\docs\design-v2\final\assets\shop\care-booster.png" Link="Assets\UiSystem\care-booster.png"/><Resource Include="..\..\docs\design-v2\final\assets\shop\xp-potion.png" Link="Assets\UiSystem\xp-potion.png"/></ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\coin.png" Link="Assets\UiSystem\coin.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\care.png" Link="Assets\UiSystem\care.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\treat.png" Link="Assets\UiSystem\treat.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\catch-ball.png" Link="Assets\UiSystem\catch-ball.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-px-0.png" Link="Assets\UiSystem\ball-px-0.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-px-1.png" Link="Assets\UiSystem\ball-px-1.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-px-2.png" Link="Assets\UiSystem\ball-px-2.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-px-3.png" Link="Assets\UiSystem\ball-px-3.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\nursery.png" Link="Assets\UiSystem\nursery.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\nursery-waiting.png" Link="Assets\UiSystem\nursery-waiting.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\nursery-ready.png" Link="Assets\UiSystem\nursery-ready.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-closed.png" Link="Assets\UiSystem\ball-closed.png" />
+    <Resource Include="..\..\docs\design-v2\ui-system\assets\ball-open.png" Link="Assets\UiSystem\ball-open.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\NightDiary\*.png" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Reactions\*.png" />
+    <Content Include="Assets\Reactions\*.wav" Link="Data\Reactions\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

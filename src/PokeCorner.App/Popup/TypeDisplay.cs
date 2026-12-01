@@ -22,38 +22,35 @@ public sealed record TypeBadge(string Label, Brush Brush);
 /// text, the four rarity tiers); this is a fixed external vocabulary that maps 1:1 onto
 /// PokeAPI's own type list and changes only if PokeAPI adds a type.
 ///
-/// Deliberately kept clear of the rarity tier colours (#9AA5D1 grey-blue, #4CD787 mint,
-/// #5B9DFF blue, #FFB020 gold) so the two badge systems don't read as one at a glance: water
-/// is a deeper blue than RarityRare, grass a leafier green than RarityUncommon, and electric a
-/// truer yellow than RarityLegendary's orange-gold.
+/// Light enough for type labels on the Night Diary card, while keeping each type distinct.
 public static class TypeDisplay
 {
     private static readonly IReadOnlyDictionary<string, Brush> Brushes = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase)
     {
-        ["normal"] = Frozen("#A8A47E"),
-        ["fire"] = Frozen("#F0803C"),
-        ["water"] = Frozen("#3B82E8"),
-        ["electric"] = Frozen("#EFD023"),
-        ["grass"] = Frozen("#62B14E"),
-        ["ice"] = Frozen("#6FD3D8"),
-        ["fighting"] = Frozen("#C0392B"),
-        ["poison"] = Frozen("#9B59B6"),
-        ["ground"] = Frozen("#D6A94E"),
-        ["flying"] = Frozen("#9C8FE8"),
-        ["psychic"] = Frozen("#F0568F"),
-        ["bug"] = Frozen("#8CAF3E"),
-        ["rock"] = Frozen("#B08D57"),
-        ["ghost"] = Frozen("#6A5B9E"),
-        ["dragon"] = Frozen("#6C4CE0"),
-        ["dark"] = Frozen("#5A5266"),
-        ["steel"] = Frozen("#8E9BA8"),
-        ["fairy"] = Frozen("#EE9BC0")
+        ["normal"] = Frozen("#C9C4A6"),
+        ["fire"] = Frozen("#FF9E6E"),
+        ["water"] = Frozen("#86B5F2"),
+        ["electric"] = Frozen("#F2D35E"),
+        ["grass"] = Frozen("#8ED68F"),
+        ["ice"] = Frozen("#7FD8DE"),
+        ["fighting"] = Frozen("#F08E85"),
+        ["poison"] = Frozen("#CF9BEB"),
+        ["ground"] = Frozen("#E0B27A"),
+        ["flying"] = Frozen("#AFA6F0"),
+        ["psychic"] = Frozen("#F48DB8"),
+        ["bug"] = Frozen("#C2D872"),
+        ["rock"] = Frozen("#D2B48C"),
+        ["ghost"] = Frozen("#A99BDE"),
+        ["dragon"] = Frozen("#9F8CF5"),
+        ["dark"] = Frozen("#B3B0C2"),
+        ["steel"] = Frozen("#A9C1CF"),
+        ["fairy"] = Frozen("#F2A6CF")
     };
 
     /// Unknown type name (PokeAPI adding a 19th, or a corrupted cache entry) falls back to a
     /// neutral grey rather than throwing — a badge with the right text in the wrong colour is
     /// still useful, a crash is not.
-    private static readonly Brush UnknownBrush = Frozen("#7C8497");
+    private static readonly Brush UnknownBrush = Frozen("#B0B8C2");
 
     private static Brush Frozen(string hex)
     {
@@ -67,12 +64,20 @@ public static class TypeDisplay
     public static Brush GetBrush(string apiTypeName) =>
         Brushes.TryGetValue(apiTypeName ?? string.Empty, out var brush) ? brush : UnknownBrush;
 
-    /// "electric" -> "Electric". PokeAPI's type names are single lowercase words, so this is
-    /// just capitalization — kept as a method so the one-word assumption has a place to change.
+    /// Canonical API ids stay in data; labels match the Russian Pokédex controls.
     public static string GetLabel(string apiTypeName)
     {
         if (string.IsNullOrWhiteSpace(apiTypeName)) return string.Empty;
-        return char.ToUpperInvariant(apiTypeName[0]) + apiTypeName[1..].ToLowerInvariant();
+        return apiTypeName.ToLowerInvariant() switch
+        {
+            "normal" => "Нормальный", "fire" => "Огонь", "water" => "Вода",
+            "electric" => "Электро", "grass" => "Трава", "ice" => "Лёд",
+            "fighting" => "Боевой", "poison" => "Яд", "ground" => "Земля",
+            "flying" => "Летающий", "psychic" => "Психический", "bug" => "Жук",
+            "rock" => "Камень", "ghost" => "Призрак", "dragon" => "Дракон",
+            "dark" => "Тьма", "steel" => "Сталь", "fairy" => "Фея",
+            _ => char.ToUpperInvariant(apiTypeName[0]) + apiTypeName[1..].ToLowerInvariant()
+        };
     }
 
     public static TypeBadge ToBadge(string apiTypeName) =>

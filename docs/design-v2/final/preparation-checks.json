@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "species": 1025,
+  "normal": 868,
+  "usableShiny": 859,
+  "voices": 868,
+  "audioEffects": 1,
+  "artPng": 114,
+  "shopPng": 12,
+  "tasks": 20,
+  "dependencyGraphAcyclic": true,
+  "runtimeFiles": 2739,
+  "runtimeBytes": 255721533,
+  "allOperationalPathsInAllowlist": true,
+  "runtimeManifestSha256": "81b50353b9cc765300f73766c93b3ca3f0ba5d19437f0035a2d97b8740848cd0",
+  "scope": "Prepared files and local task registry; live board verified separately. Not WPF migration/release acceptance."
+}

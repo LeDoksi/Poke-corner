@@ -1,9 +1,20 @@
+using PokeCorner.Core.Persistence;
 namespace PokeCorner.Core.Domain;
 
 public enum EvolutionStage { Stage1 = 0, Stage2 = 1, Stage3 = 2 }
 
 public sealed class PokemonIndividual
 {
+    public int CurrentSpeciesId { get; set; }
+    public int FamilyRootId { get; set; }
+    public LegacyOrigin? LegacyOrigin { get; set; }
+    public int TotalXp { get; set; }
+    public RationalRemainder XpRemainder { get; set; } = new();
+    public string? FirstTraitId { get; set; }
+    public string? SecondTraitId { get; set; }
+    public string AcquisitionSource { get; set; } = "unknown";
+    public List<Guid> ParentIds { get; set; } = [];
+    public List<int> ReachedSpeciesIds { get; set; } = [];
     public Guid Id { get; init; } = Guid.NewGuid();
     public required int SpeciesId { get; init; }
     private int _evolutionChainId;
@@ -22,10 +33,49 @@ public sealed class PokemonIndividual
     /// nothing outside Core should be rewriting an individual's chain, and the one caller is
     /// the save-load migration in <see cref="LegacyOfflineChains.TryMigrate"/>.
     internal void RemapEvolutionChainId(int chainId) => _evolutionChainId = chainId;
-    public required int ChainLength { get; init; }
+    private int _chainLength;
+    public required int ChainLength
+    {
+        get => _chainLength;
+        init => _chainLength = value;
+    }
+    // Repairs the length-one placeholder on an already-owned v2 update gift during its first
+    // canonical evolution. The original gift and encounter records remain historical snapshots.
+    internal void ReconcileGiftChainLength(int canonicalLength) => _chainLength = canonicalLength;
     public required Nature Nature { get; init; }
+    /// Arrived shiny. Since D-50 this is the origin only: what is drawn is <see cref="LooksShiny"/>.
     public required bool IsShiny { get; init; }
-    public required DateTimeOffset CaughtAtUtc { get; init; }
+
+    /// D-50 (Georgy 13.11): shiny is a look, not a separate Pokémon. The look is open for every pet of a
+    /// family once any shiny of that family has arrived; kept in step by <see cref="ShinyRules.SyncLooks"/>.
+    public bool ShinyLookOpen { get; set; }
+
+    /// The look the player picked. null means "as it arrived".
+    public bool? ShowShiny { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasShinyLook => IsShiny || ShinyLookOpen;
+
+    /// D-55 (Georgy 14.11): the ordinary look is opened the same way, by an ordinary arrival of the family.
+    /// A shiny whose family never had an ordinary arrival has only the shiny look.
+    public bool NormalLookOpen { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasNormalLook => !IsShiny || NormalLookOpen;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasBothLooks => HasShinyLook && HasNormalLook;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool LooksShiny => HasShinyLook && (!HasNormalLook || (ShowShiny ?? IsShiny));
+    private DateTimeOffset _caughtAtUtc;
+    public required DateTimeOffset CaughtAtUtc
+    {
+        get => _caughtAtUtc;
+        init => _caughtAtUtc = value;
+    }
+    // Only a closed expedition encounter may acquire its actual catch time on first open.
+    internal void StampCaughtAt(DateTimeOffset now) => _caughtAtUtc = now.ToUniversalTime();
     public int AccumulatedCarePoints { get; set; }
     public EvolutionStage CurrentStage { get; set; } = EvolutionStage.Stage1;
 
@@ -68,4 +118,14 @@ public sealed class PokemonIndividual
             _nickname = trimmed.Length > MaxNicknameLength ? trimmed[..MaxNicknameLength] : trimmed;
         }
     }
+}
+
+
+public sealed class LegacyOrigin
+{
+    public int SpeciesId { get; set; }
+    public int ChainId { get; set; }
+    public int ChainLength { get; set; }
+    public EvolutionStage CurrentStage { get; set; }
+    public string LookupSha256 { get; set; } = "";
 }

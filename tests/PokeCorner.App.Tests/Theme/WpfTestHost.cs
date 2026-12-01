@@ -13,6 +13,7 @@ namespace PokeCorner.App.Tests.Theme;
 internal static class WpfTestHost
 {
     private static readonly object Gate = new();
+    private static readonly object ExecutionGate = new();
     private static Dispatcher? _dispatcher;
 
     /// Runs <paramref name="action"/> on the shared UI thread, rethrowing anything it threw
@@ -21,22 +22,32 @@ internal static class WpfTestHost
     {
         EnsureStarted();
 
-        Exception? failure = null;
-        _dispatcher!.Invoke(() =>
+        if (_dispatcher!.CheckAccess())
         {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
+            action();
+            return;
+        }
 
-        if (failure is not null)
+        // A nested dispatcher pump must not execute another test's UI action mid-fixture.
+        lock (ExecutionGate)
         {
-            throw new InvalidOperationException($"UI-thread action failed: {failure.Message}", failure);
+            Exception? failure = null;
+            _dispatcher!.Invoke(() =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+
+            if (failure is not null)
+            {
+                throw new InvalidOperationException($"UI-thread action failed: {failure.Message}", failure);
+            }
         }
     }
 
@@ -48,6 +59,16 @@ internal static class WpfTestHost
         element.Measure(new Size(width, height));
         element.Arrange(new Rect(0, 0, width, height));
         element.UpdateLayout();
+    }
+
+    /// Lets dispatcher timers run for a while on the current (dispatcher) thread.
+    public static void Pump(TimeSpan duration)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = duration };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
     }
 
     private static void EnsureStarted()
